@@ -1,0 +1,88 @@
+name: kernel
+
+# Fast gate, runs on every push. Proves the WASM SIMD MatMulNBits kernel is numerically correct and
+# that the ORT patch still applies cleanly to v1.30.0 -- both without the multi-hour ORT build.
+# Everything here fits comfortably in the smallest standard runner (2-core / 7 GB).
+
+on:
+  push:
+    paths:
+      - 'custom/**'
+      - '.github/workflows/kernel.yml'
+  pull_request:
+  workflow_dispatch:
+
+env:
+  EMSDK_VERSION: '4.0.23'   # matches --emsdk_version default in onnxruntime v1.30.0 build_args.py
+  ORT_TAG: 'v1.30.0'
+  ORT_SRC_TREE: '4d6fa476bbec05aedbd15343ba7dd595ab410226'   # onnxruntime/ at v1.30.0, upstream and mirror alike
+  # github.com/microsoft/onnxruntime has returned 404 since about 2026-11-18, so the source is the mirror this
+  # repo's submodule (third_party/onnxruntime/src) points at. Set the repository variable ORT_REPO to use
+  # another; build_ort_wasm.sh and the check below verify the source trees either way.
+  ORT_REPO: ${{ vars.ORT_REPO || format('https://github.com/{0}/onnxruntime-v1.30.0-mirror', github.repository_owner) }}
+
+jobs:
+  kernel-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Cache emsdk
+        id: emsdk-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/emsdk
+          key: emsdk-${{ env.EMSDK_VERSION }}-${{ runner.os }}
+
+      - name: Install emsdk
+        if: steps.emsdk-cache.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git ~/emsdk
+          ~/emsdk/emsdk install ${EMSDK_VERSION}
+          ~/emsdk/emsdk activate ${EMSDK_VERSION}
+
+      - name: Build and run the standalone kernel test
+        run: |
+          source ~/emsdk/emsdk_env.sh
+          emcc --version | head -1
+          mkdir -p custom/build
+          em++ -O3 -msimd128 -std=c++17 -Icustom custom/kernel_test.cc -o custom/build/kernel_test.mjs \
+            -sMODULARIZE -sEXPORT_ES6 -sENVIRONMENT=node -sALLOW_MEMORY_GROWTH \
+            -sMAXIMUM_MEMORY=4294967296 \
+            -sEXPORTED_FUNCTIONS=_run,_supported,_zp_stride,_scratch_floats,_malloc,_free -sEXPORTED_RUNTIME_METHODS=HEAPU8,HEAPF32
+          # Correctness only. The timing budgets in the harness are calibrated on an 8-core M1 Pro and a
+          # 2-core hosted runner misses them with a working kernel, so KERNEL_SPEED_GATE stays unset here.
+          node custom/kernel_test.mjs
+
+      - name: Check the ORT patches still apply to ${{ env.ORT_TAG }}
+        run: |
+          # Sparse-checkout only the files the patches edit: seconds instead of a full ORT clone.
+          # An unreachable upstream is a warning, not a failure: the kernel test above is the hard gate,
+          # and this check cannot fail because of anything in this repository.
+          if ! git clone --filter=blob:none --no-checkout --depth 1 --branch "$ORT_TAG" "$ORT_REPO" /tmp/ort; then
+            echo "::warning::onnxruntime $ORT_TAG is not reachable at $ORT_REPO; patch-applies check skipped. Set the ORT_REPO repository variable to a mirror."
+            exit 0
+          fi
+          cd /tmp/ort
+          test "$(git rev-parse HEAD:onnxruntime)" = "$ORT_SRC_TREE" || { echo "::error::$ORT_REPO $ORT_TAG is not onnxruntime $ORT_TAG"; exit 1; }
+          git sparse-checkout init --cone
+          git sparse-checkout set onnxruntime/contrib_ops/cpu/quantization
+          git checkout
+          cd "$GITHUB_WORKSPACE"
+          python3 custom/apply_patch.py /tmp/ort
+          # Re-running must be a no-op, not a double patch.
+          python3 custom/apply_patch.py /tmp/ort
+          grep -c 'ort-web-custom' /tmp/ort/onnxruntime/contrib_ops/cpu/quantization/matmul_nbits.cc
+          test -f /tmp/ort/onnxruntime/contrib_ops/cpu/quantization/matmul_nbits_wasm_simd.h
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kernel-test-build
+          path: custom/build/
+          retention-days: 7

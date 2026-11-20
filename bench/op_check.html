@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>op check</title></head>
+<body>
+<pre id="out">idle</pre>
+<script type="module">
+// Op-level check on a chosen execution provider: load a micro-model from bench/make_tiny_nbits.py,
+// run it, and compare against the numpy reference in its sidecar JSON.
+//
+// The point is to tell "this operator is wrong on this EP" apart from "the whole model is wrong", which a
+// full-model run cannot do. FINDINGS.md section 3 used the same approach for the fp32 ops; this is the
+// fp16 equivalent, prompted by the q4f16 model producing garbage on WebGPU while being exact natively.
+window.runCheck = async ({ model, bundle = 'ort.jspi.min.mjs', ep = 'webgpu' }) => {
+  const ort = await import(`../node_modules/onnxruntime-web/dist/${bundle}`);
+  ort.env.wasm.numThreads = 1;
+  ort.env.logLevel = 'warning';
+
+  const meta = await (await fetch(model.replace('.onnx', '.json'))).json();
+  const bytes = new Uint8Array(await (await fetch(model)).arrayBuffer());
+
+  let adapter = null;
+  if (ep === 'webgpu') {
+    const ad = await navigator.gpu?.requestAdapter();
+    if (!ad) throw new Error('no WebGPU adapter');
+    adapter = { vendor: ad.info?.vendor, arch: ad.info?.architecture, f16: ad.features.has('shader-f16') };
+  }
+
+  const sess = await ort.InferenceSession.create(bytes, { executionProviders: [ep] });
+
+  // fp16 tensors travel as Uint16Array in onnxruntime-web, so convert the fp32 reference input.
+  const toF16 = arr => {
+    const f32 = new Float32Array(arr), u16 = new Uint16Array(f32.length);
+    const buf = new ArrayBuffer(4), dv = new DataView(buf);
+    for (let i = 0; i < f32.length; i++) {
+      dv.setFloat32(0, f32[i]);
+      const x = dv.getUint32(0);
+      const sign = (x >>> 16) & 0x8000;
+      let exp = ((x >>> 23) & 0xff) - 127 + 15;
+      let man = (x >>> 13) & 0x3ff;
+      if (exp <= 0) { exp = 0; man = 0; } else if (exp >= 31) { exp = 31; man = 0; }
+      u16[i] = sign | (exp << 10) | man;
+    }
+    return u16;
+  };
+  const fromF16 = u16 => {
+    const out = new Float32Array(u16.length);
+    for (let i = 0; i < u16.length; i++) {
+      const h = u16[i], sign = (h & 0x8000) ? -1 : 1, exp = (h >> 10) & 0x1f, man = h & 0x3ff;
+      out[i] = exp === 0 ? sign * man * 2 ** -24
+        : exp === 31 ? (man ? NaN : sign * Infinity)
+        : sign * (1 + man / 1024) * 2 ** (exp - 15);
+    }
+    return out;
+  };
+
+  const feeds = {};
+  if (meta.op === 'gatherblockquantized') {
+    feeds.idx = new ort.Tensor('int64', BigInt64Array.from(meta.input.map(BigInt)), [meta.M]);
+  } else if (meta.f16) {
+    feeds.A = new ort.Tensor('float16', toF16(meta.input), [meta.M, meta.K]);
+  } else {
+    feeds.A = new ort.Tensor('float32', Float32Array.from(meta.input), [meta.M, meta.K]);
+  }
+
+  const out = await sess.run(feeds);
+  const raw = out.Y.data;
+  const got = raw instanceof Uint16Array ? fromF16(raw) : raw;
+  const want = meta.expected;
+
+  let maxErr = 0, maxRef = 0, nonFinite = 0;
+  for (let i = 0; i < want.length; i++) {
+    if (!Number.isFinite(got[i])) nonFinite++;
+    maxErr = Math.max(maxErr, Math.abs(got[i] - want[i]));
+    maxRef = Math.max(maxRef, Math.abs(want[i]));
+  }
+  const rel = maxRef > 0 ? maxErr / maxRef : maxErr;
+  // fp16 carries ~3 decimal digits, so accept a looser bound there than for fp32.
+  const tol = meta.f16 ? 5e-2 : 1e-4;
+  return {
+    op: meta.op, bits: meta.bits, f16: meta.f16, zero_points: meta.zero_points,
+    ep, bundle, adapter, values: want.length, nonFinite,
+    rel, tol, pass: nonFinite === 0 && rel < tol,
+    sampleGot: Array.from(got.slice(0, 4)), sampleWant: want.slice(0, 4),
+  };
+};
+document.getElementById('out').textContent = 'ready';
+</script>
+</body>
+</html>

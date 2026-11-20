@@ -1,0 +1,136 @@
+name: ort-wasm-build
+
+# Builds onnxruntime-web's CPU WASM artifact from v1.30.0 source with the custom MatMulNBits kernel and
+# publishes ort-wasm-simd-threaded.{mjs,wasm} as a workflow artifact.
+#
+# Sizing note: standard GitHub-hosted runners are 2-core / 7 GB RAM / 14 GB disk for private repositories
+# and 4-core / 16 GB for public ones (set by visibility, not plan tier). Link is roughly 2 GB per job, so
+# 4 jobs risks an OOM kill on 7 GB. Left empty, the parallelism input therefore follows the repository's
+# visibility at run time -- 2 while private, 4 once public -- and nothing needs editing when visibility
+# changes. The ORT build wants ~20 GB of disk either way, so the first step reclaims
+# ~25 GB of preinstalled toolchains. Manual dispatch only; ccache makes reruns cheap.
+#
+# For reference, the same build on an 8-core M1 Pro takes well under an hour.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'custom (with the kernel) or stock (baseline, to isolate toolchain problems)'
+        type: choice
+        options: [custom, stock]
+        default: custom
+      parallel:
+        description: 'build parallelism; empty = 2 on a private repo (7 GB runner), 4 on a public one (16 GB)'
+        default: ''
+
+env:
+  EMSDK_VERSION: '4.0.23'
+  ORT_TAG: 'v1.30.0'
+  OUT_DIR: vendor/ort-${{ inputs.mode }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350        # under the 360-minute per-job ceiling
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Reclaim disk
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+                      /usr/local/share/boost /usr/local/share/powershell \
+                      /usr/share/swift /opt/hostedtoolcache/CodeQL || true
+          sudo docker image prune -af || true
+          df -h /
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build ccache
+          cmake --version && ninja --version && ccache --version | head -1
+
+      # The source is the submodule third_party/onnxruntime/src (a mirror of v1.30.0, since upstream's GitHub
+      # repository is offline). Cloned out to the build location so patching never touches the submodule;
+      # build_ort_wasm.sh verifies the trees before building.
+      - name: Fetch onnxruntime ${{ env.ORT_TAG }} (submodule)
+        run: |
+          git submodule update --init --depth 1 third_party/onnxruntime/src
+          git clone --quiet --no-checkout third_party/onnxruntime/src "$HOME/ort-build/onnxruntime"
+          git -C "$HOME/ort-build/onnxruntime" checkout --quiet --detach "$(git -C third_party/onnxruntime/src rev-parse HEAD)"
+
+      # build.py always installs emsdk from ORT's OWN submodule and points CMAKE_TOOLCHAIN_FILE inside it;
+      # an emsdk installed anywhere else is ignored. So cache that exact directory, not ~/emsdk.
+      - name: Cache emsdk (ORT submodule)
+        uses: actions/cache@v4
+        with:
+          path: ~/ort-build/onnxruntime/cmake/external/emsdk
+          key: ort-emsdk-${{ env.ORT_TAG }}-${{ env.EMSDK_VERSION }}-${{ runner.os }}
+
+      # Without --use_cache (which build_ort_wasm.sh now passes) ORT sets no COMPILER_LAUNCHER and this
+      # cache is inert. CCACHE_DIR must be an absolute path: Actions does not tilde-expand env values.
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: ccache-ort-${{ env.ORT_TAG }}-${{ inputs.mode }}-${{ hashFiles('custom/matmul_nbits_wasm_simd.h','custom/apply_patch.py') }}
+          restore-keys: |
+            ccache-ort-${{ env.ORT_TAG }}-${{ inputs.mode }}-
+            ccache-ort-${{ env.ORT_TAG }}-
+
+      - name: Build
+        env:
+          CCACHE_MAXSIZE: 3G
+          # The emsdk submodule is reinstalled whenever its cache misses, and ccache's default
+          # compiler_check=mtime would then invalidate every entry even though the compiler is identical.
+          CCACHE_COMPILERCHECK: content
+        run: |
+          export CCACHE_DIR="$HOME/.ccache"
+          export WORK="$HOME/ort-build"
+          ccache -z
+          custom/build_ort_wasm.sh "${{ inputs.mode }}" --parallel "${{ inputs.parallel || (github.event.repository.private && '2' || '4') }}"
+          ccache -s
+          # Report only: a first run legitimately has zero hits, but a silent drop to zero on later runs
+          # means --use_cache or the cache key regressed and every dispatch is paying a cold build.
+          ccache -s | grep -iE 'hits|misses' || true
+
+      - name: Report artifact
+        run: |
+          ls -la "$OUT_DIR/"
+          du -h "$OUT_DIR/"*
+
+      # Proves the artifact is loadable and, for a custom build, that the kernel actually announces itself.
+      # A full model run is not done here: the converted model is 1.15 GB and gitignored.
+      - name: Smoke-test the artifact
+        run: |
+          npm install
+          pip install onnx numpy
+          custom/install.sh "vendor/ort-${{ inputs.mode }}"
+          custom/install.sh status
+          EXPECT=$([ "${{ inputs.mode }}" = custom ] && echo --expect-active || echo --expect-stock)
+          for variant in "" "--zero-points" "--bits 8" "--bits 8 --zero-points"; do
+            python3 bench/make_tiny_nbits.py --out bench/tiny_nbits.onnx $variant
+            node bench/kernel_active.mjs bench/tiny_nbits.onnx "$EXPECT"
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ort-wasm-${{ inputs.mode }}-${{ env.ORT_TAG }}
+          path: ${{ env.OUT_DIR }}/
+          retention-days: 30
+
+      - name: Diagnostics on failure
+        if: failure()
+        run: |
+          df -h /
+          free -m || true
+          find "$HOME/ort-build" -name '*.log' -newermt '-6 hours' | head -5 | xargs -r tail -n 100

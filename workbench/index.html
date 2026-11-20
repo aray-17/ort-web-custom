@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ort-web-custom workbench</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" crossorigin>
+<style>
+:root {
+  --paper: #eef2f6; --panel: #f8fafc; --ink: #12355b; --muted: #5d6f86; --rule: #c9d4e0;
+  --signal: #d99a00; --ok: #2f7d5b; --bad: #b3261e;
+  --font: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --paper: #0f1d2e; --panel: #152840; --ink: #dbe7f3; --muted: #93a7bf; --rule: #2a4260; --signal: #f0b429; --ok: #5cc28f; --bad: #ff8a80; }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--paper); color: var(--ink); font: 15px/1.5 var(--font); font-variant-numeric: tabular-nums; }
+.bench { display: grid; grid-template-columns: 300px 1fr; height: 100%; }
+aside { background: var(--panel); border-right: 1px solid var(--rule); padding: 20px; display: flex; flex-direction: column; gap: 18px; overflow-y: auto; }
+h1 { font-size: 18px; font-weight: 600; margin: 0; }
+h1 + p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+label.check { display: flex; gap: 6px; align-items: center; margin: 8px 0 0; }
+select, button, textarea { font: inherit; color: inherit; }
+select { width: 100%; padding: 7px 8px; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); }
+button { padding: 8px 14px; border-radius: 6px; border: 1px solid var(--ink); background: var(--ink); color: var(--panel); font-weight: 500; cursor: pointer; }
+button.quiet { background: transparent; color: var(--ink); }
+button:disabled { opacity: .45; cursor: default; }
+:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+.row { display: flex; gap: 8px; }
+dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 14px; }
+dt { color: var(--muted); } dd { margin: 0; text-align: right; }
+  .hint { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
+#status { font-size: 13px; color: var(--muted); min-height: 3em; }
+#status.err { color: var(--bad); }
+main { display: grid; grid-template-rows: auto 1fr auto; min-width: 0; }
+.ribbon { padding: 14px 24px 10px; border-bottom: 1px solid var(--rule); }
+.ribbon header { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); }
+.ribbon header strong { color: var(--ink); font-weight: 600; }
+canvas { width: 100%; height: 64px; display: block; margin-top: 6px; }
+#log { overflow-y: auto; padding: 24px; }
+.msg { max-width: 72ch; margin: 0 0 20px; white-space: pre-wrap; }
+.msg.user { color: var(--muted); }
+.msg.user::before { content: "You"; display: block; font-size: 12px; font-weight: 600; }
+.msg.bot::before { content: attr(data-name); display: block; font-size: 12px; font-weight: 600; color: var(--muted); }
+.msg details { margin: 4px 0 8px; padding: 8px 12px; border-left: 3px solid var(--rule); color: var(--muted); font-size: 14px; }
+.msg summary { cursor: pointer; font-size: 12px; font-weight: 600; }
+select option:disabled { color: var(--muted); }
+.msg .stats { display: block; font-size: 12px; color: var(--muted); margin-top: 6px; }
+.empty { color: var(--muted); max-width: 52ch; }
+form { display: flex; gap: 10px; padding: 14px 24px 20px; border-top: 1px solid var(--rule); }
+textarea { flex: 1; resize: none; height: 46px; padding: 11px 12px; border: 1px solid var(--rule); border-radius: 6px; background: var(--panel); }
+.pass { color: var(--ok); } .fail { color: var(--bad); }
+@media (max-width: 760px) { .bench { grid-template-columns: 1fr; grid-template-rows: auto; height: auto; } aside { border-right: 0; border-bottom: 1px solid var(--rule); overflow: visible; } main { min-height: 100vh; } }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+</head>
+<body>
+<div class="bench">
+  <aside>
+    <div>
+      <h1>ort-web-custom</h1>
+      <p>Qwen2.5, Qwen3 and Qwen3.5 on onnxruntime-web, inference in a Worker.</p>
+    </div>
+    <div>
+      <label for="model">Model</label>
+      <select id="model">
+        <optgroup label="Qwen3.5 (hybrid attention, newest small Qwen)">
+          <option value="../model-qwen3.5-0.8b" data-name="Qwen3.5 0.8B" data-ref="../refs/qwen3.5-0.8b.json">Qwen3.5 0.8B (0.52 GiB)</option>
+        </optgroup>
+        <optgroup label="Qwen3">
+          <option value="../model-qwen3-1.7b" data-name="Qwen3 1.7B" data-ref="../refs/qwen3-1.7b.json">Qwen3 1.7B (1.20 GiB)</option>
+        </optgroup>
+        <optgroup label="Qwen2.5">
+          <option value="../model" data-name="Qwen2.5 1.5B" data-ref="../refs/reference.json">Qwen2.5 1.5B Instruct (1.07 GiB)</option>
+          <option value="../model-3b" data-name="Qwen2.5 Coder 3B">Qwen2.5 Coder 3B Instruct (2.14 GB)</option>
+        </optgroup>
+      </select>
+      <p class="hint" id="model-hint">Models you have not converted yet are greyed out; <code>python3 tools/convert.py --model &lt;name&gt;</code> fetches and converts one. Layer counts and cache layout come from each model's config.json.</p>
+      <label class="check"><input type="checkbox" id="thinking"> Let Qwen3 / Qwen3.5 think before answering</label>
+      <p class="hint">Thinking is slow on a CPU: the small models can reason for 2,000+ tokens before answering.</p>
+    </div>
+    <div>
+      <label for="decoding">Decoding</label>
+      <select id="decoding">
+        <option value="recommended">Sampled, the model card's settings</option>
+        <option value="greedy">Greedy (repeatable; what Verify uses)</option>
+      </select>
+      <p class="hint">Qwen3's model card warns that greedy decoding with thinking on can repeat endlessly.</p>
+    </div>
+    <div>
+      <label for="ep">Execution provider</label>
+      <select id="ep">
+        <option value="wasm">WASM CPU, custom kernel (4 GiB heap)</option>
+        <option value="webgpu">WebGPU</option>
+      </select>
+    </div>
+    <div>
+      <label for="bundle">Runtime bundle</label>
+      <select id="bundle">
+        <option value="ort.jspi.min.mjs">JSPI, native WebGPU EP</option>
+        <option value="ort.webgpu.min.mjs">Asyncify, native WebGPU EP</option>
+        <option value="ort.wasm.min.mjs">WASM CPU (ort.wasm.min.mjs)</option>
+        <option value="ort.min.mjs">JSEP, legacy</option>
+      </select>
+      <p class="hint" id="bundle-hint">JSPI is the smaller download. JSEP rejects the 8-bit lm_head.</p>
+    </div>
+    <div class="row">
+      <button id="load">Load model</button>
+      <button id="verify" class="quiet" disabled>Verify output</button>
+    </div>
+    <div id="status" role="status">Model not loaded.</div>
+    <dl id="facts">
+      <dt>Adapter</dt><dd id="f-adapter">none</dd>
+      <dt>Weights</dt><dd id="f-data">none</dd>
+      <dt>Load time</dt><dd id="f-load">none</dd>
+      <dt>WASM heap</dt><dd id="f-heap">none</dd>
+      <dt>Context</dt><dd id="f-ctx">0 tokens</dd>
+      <dt>Decode speed</dt><dd id="f-speed">none</dd>
+    </dl>
+    <button id="reset" class="quiet" disabled>Clear conversation</button>
+  </aside>
+  <main>
+    <section class="ribbon" aria-label="WASM heap per token">
+      <header><span>WASM heap, sampled every token</span><span id="peak">No samples yet</span></header>
+      <canvas id="spark" width="1200" height="128"></canvas>
+    </section>
+    <div id="log" aria-live="polite"><p class="empty">Load the model, then ask anything. The ribbon above should stay flat across turns; growth means a leaked tensor or a kernel that dequantizes weights on the fly.</p></div>
+    <form id="ask"><textarea id="q" placeholder="Load a model to start" disabled></textarea><button id="send" disabled>Send</button></form>
+  </main>
+</div>
+<script type="module">
+const $ = id => document.getElementById(id);
+const worker = new Worker('./worker.mjs', { type: 'module' });
+window.workbench = worker;   // handle for bench/headless.py
+const samples = []; let peak = 0, cur = null, turnTokens = 0;
+
+function draw() {
+  const c = $('spark'), g = c.getContext('2d'), css = getComputedStyle(document.documentElement);
+  g.clearRect(0, 0, c.width, c.height);
+  if (!samples.length) return;
+  const max = Math.max(256, peak * 1.15), n = samples.length, w = c.width / Math.max(n - 1, 1);
+  g.strokeStyle = css.getPropertyValue('--rule'); g.lineWidth = 1;
+  for (const mb of [1024, 2048, 3072, 4096]) if (mb < max) { const y = c.height - (mb / max) * c.height; g.beginPath(); g.moveTo(0, y); g.lineTo(c.width, y); g.stroke(); }
+  g.strokeStyle = css.getPropertyValue('--signal'); g.lineWidth = 3; g.beginPath();
+  samples.forEach((mb, i) => { const x = i * w, y = c.height - (mb / max) * c.height; i ? g.lineTo(x, y) : g.moveTo(x, y); });
+  g.stroke();
+  const x = (n - 1) * w, y = c.height - (samples[n - 1] / max) * c.height;
+  g.fillStyle = css.getPropertyValue('--signal'); g.beginPath(); g.arc(Math.min(x, c.width - 5), Math.max(5, y), 5, 0, 7); g.fill();
+}
+function sample(mb) { samples.push(mb); if (samples.length > 2000) samples.shift(); peak = Math.max(peak, mb); $('peak').innerHTML = `now <strong>${mb} MB</strong>, peak <strong>${peak} MB</strong>`; $('f-heap').textContent = `${mb} MB`; draw(); }
+function add(cls, text) { $('log').querySelector('.empty')?.remove(); const p = document.createElement('p'); p.className = `msg ${cls}`; p.textContent = text; $('log').append(p); $('log').scrollTop = 1e9; return p; }
+function setBusy(b) {
+  ['load', 'verify', 'send', 'reset', 'q'].forEach(id => $(id).disabled = b || (id !== 'load' && !window.loaded));
+  // Say why the box is dead, rather than leaving a normal-looking input that ignores you.
+  $('q').placeholder = !window.loaded ? 'Load a model to start' : b ? 'Working...' : 'Ask Qwen';
+}
+
+// Each execution provider can only run under the bundles that load its .wasm artifact, and the CPU EP
+// runs happily inside the JSPI one -- so a mismatch does not fail, it silently executes stock kernels.
+// Rather than let the two selects drift apart and refuse the combination at load time, keep them in step.
+const BUNDLES_FOR = {
+  webgpu: ['ort.jspi.min.mjs', 'ort.webgpu.min.mjs', 'ort.min.mjs'],
+  wasm: ['ort.wasm.min.mjs'],
+};
+const HINTS = {
+  webgpu: 'JSPI is the smaller download (16 MB vs 25.5 MB) and measures identically. JSEP rejects the 8-bit lm_head.',
+  wasm: 'Runs vendor/ort-custom, the prebuilt runtime with the custom MatMulNBits kernel; node_modules is not touched.',
+};
+function syncBundles() {
+  const ep = $('ep').value, allowed = BUNDLES_FOR[ep];
+  for (const opt of $('bundle').options) opt.disabled = !allowed.includes(opt.value);
+  if (!allowed.includes($('bundle').value)) $('bundle').value = allowed[0];
+  $('bundle-hint').textContent = HINTS[ep];
+}
+$('ep').onchange = syncBundles;
+syncBundles();
+function status(msg, err) { $('status').textContent = msg; $('status').className = err ? 'err' : ''; }
+
+worker.onmessage = ({ data: m }) => {
+  if (m.type === 'status') status(m.msg);
+  if (m.type === 'error') status(m.msg, true);
+  if (m.type === 'context-full') { status(m.msg, true); cur = null; }
+  if (m.type === 'idle') setBusy(false);
+  if (m.type === 'loaded') {
+    window.loaded = true;
+    $('f-adapter').textContent = m.adapter ? `${m.adapter.vendor} ${m.adapter.arch}${m.adapter.f16 ? ', f16' : ''}` : 'CPU';
+    $('f-data').textContent = `${m.dataMB} MB`; $('f-load').textContent = `${(m.loadMs / 1000).toFixed(1)} s`;
+    // Name and mode come from what the worker actually loaded: loads can also arrive from bench/ drivers,
+    // and the controls can change while a load is in flight.
+    window.modelName = [...$('model').options].find(o => o.value === m.modelBase)?.dataset.name ?? m.modelBase;
+    window.thinkingOn = m.thinking;
+    status(`Loaded ${window.modelName} on ${m.ep}${m.hybrid ? ' (hybrid: context cannot be trimmed, only cleared)' : ''}.`); sample(m.heap);
+  }
+  if (m.type === 'token') {
+    if (!cur) {
+      cur = add('bot', ''); cur.dataset.name = window.modelName; turnTokens = 0;
+      cur.answer = document.createTextNode(''); cur.append(cur.answer);
+    }
+    if (m.thinkingDelta) {
+      if (!cur.think) {
+        cur.think = document.createElement('details'); cur.think.open = true;
+        cur.think.innerHTML = '<summary>Thinking</summary>'; cur.think.body = document.createTextNode('');
+        cur.think.append(cur.think.body); cur.insertBefore(cur.think, cur.answer);
+      }
+      cur.think.body.textContent += m.thinkingDelta;
+    }
+    if (m.delta && cur.think?.open && !cur.answer.textContent) cur.think.open = false;   // answer started: fold the reasoning
+    cur.answer.textContent += m.delta;
+    turnTokens++; $('f-ctx').textContent = `${m.ctx} tokens`; $('f-speed').textContent = `${(1000 / m.ms).toFixed(1)} tok/s`; sample(m.heap); $('log').scrollTop = 1e9;
+  }
+  if (m.type === 'turn') {
+    const s = document.createElement('span'); s.className = 'stats';
+    s.textContent = `${m.genTokens} tokens at ${m.tokPerS.toFixed(1)} tok/s, prefill ${m.promptTokens} tokens in ${(m.prefillMs / 1000).toFixed(1)} s, context ${m.ctx}` +
+      (m.stopped === 'context' ? ' (cut off: the conversation is full; clear it to continue)'
+       : m.stopped === 'length' ? (m.thinking && !m.text ? ' (the reply budget ran out while still thinking: small Qwen3.5 models can reason for thousands of tokens, so try 4B or turn thinking off)'
+                                 : ' (stopped at the reply limit)') : '');
+    cur?.append(s); cur = null; $('f-ctx').textContent = `${m.ctx} tokens`; status('Ready.');
+  }
+  if (m.type === 'verify') {
+    const ok = m.match === m.of, p = add('bot', `Reference check: ${m.match} of ${m.of} greedy tokens match native onnxruntime on the original model.\n${m.text}`);
+    p.classList.add(ok ? 'pass' : 'fail'); sample(m.heap); $('f-speed').textContent = `${m.tokPerS.toFixed(1)} tok/s`; status(ok ? 'Output matches the reference.' : 'Output diverges from the reference.', !ok);
+  }
+};
+$('load').onclick = () => {
+  setBusy(true);
+  const opt = $('model').selectedOptions[0];
+  worker.postMessage({ type: 'load', ep: $('ep').value, bundle: $('bundle').value, modelBase: opt.value,
+                       refUrl: opt.dataset.ref ?? null, thinking: $('thinking').checked });
+};
+// Grey out models that have not been converted, so the list shows what exists rather than failing on load.
+for (const opt of $('model').options) {
+  fetch(`${opt.value}/config.json`, { method: 'HEAD' }).then(r => r.ok, () => false).then(ok => {
+    if (ok) return;
+    opt.disabled = true; opt.textContent += ' (not converted)';
+    if (opt.selected) { const first = [...$('model').options].find(o => !o.disabled); if (first) first.selected = true; }
+  });
+}
+$('verify').onclick = () => { setBusy(true); status('Running the 8-token reference check'); worker.postMessage({ type: 'verify', n: 8 }); };
+$('reset').onclick = () => { $('log').innerHTML = ''; worker.postMessage({ type: 'reset' }); $('f-ctx').textContent = '0 tokens'; };
+$('ask').onsubmit = e => { e.preventDefault(); const t = $('q').value.trim(); if (!t) return; add('user', t); $('q').value = ''; setBusy(true); status('Generating'); worker.postMessage({ type: 'chat', text: t, maxNew: window.thinkingOn ? 2048 : 512, decoding: $('decoding').value }); };
+$('q').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('ask').requestSubmit(); } };
+matchMedia('(prefers-color-scheme: dark)').onchange = draw;
+</script>
+</body>
+</html>

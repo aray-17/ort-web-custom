@@ -1,0 +1,57 @@
+name: reference
+
+# End-to-end gate for the engine and the converter: convert Qwen3.5 0.8B from its onnx-community export and
+# teacher-force it through the native onnxruntime conversation in refs/ on the prebuilt WASM runtime in
+# vendor/ort-custom. A broken cache across turns, a wrong position, a bad conversion or a kernel regression
+# all show up here as agreement collapsing. About 0.5 GB of download, cached between runs.
+
+on:
+  push:
+    paths:
+      - 'src/**'
+      - 'tools/convert.py'
+      - 'tools/shard_external.py'
+      - 'bench/check_ref.mjs'
+      - 'bench/refcheck.mjs'
+      - 'bench/sampler_test.mjs'
+      - 'refs/**'
+      - 'vendor/**'
+      - '.github/workflows/reference.yml'
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install
+        run: |
+          npm ci
+          pip install onnx numpy
+
+      - name: Sampler unit checks
+        run: node bench/sampler_test.mjs
+
+      - name: Cache the export
+        uses: actions/cache@v4
+        with:
+          path: cache/qwen35-0.8b
+          key: export-qwen3.5-0.8b-v1
+
+      - name: Convert Qwen3.5 0.8B
+        run: python3 tools/convert.py --model qwen3.5-0.8b
+
+      - name: Agreement with native onnxruntime (4 turns, 114 positions)
+        run: WASM_DIR=vendor/ort-custom THREADS=2 node bench/check_ref.mjs model-qwen3.5-0.8b refs/qwen3.5-0.8b.json

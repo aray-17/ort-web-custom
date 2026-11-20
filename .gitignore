@@ -1,0 +1,25 @@
+node_modules/
+model/
+# every converted model directory (model-3b, model-qwen3-1.7b, ...); weights are fetched, never committed
+model-*/
+cache/
+*.onnx
+*.onnx_data
+__pycache__/
+bench/workbench.png
+custom/build/
+.venv/
+files.zip
+bench/reliability-*.png
+bench/tiny_nbits.onnx
+bench/tiny_nbits.json
+model-f16/
+model-f16-stock/
+bench/op_tmp*
+model-3b/
+cache/coder3b/
+dist/
+tiny_nbits.onnx
+tiny_nbits.json
+model-acc4/
+model-3b-acc4/

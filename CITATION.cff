@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "ort-web-custom: Qwen in the browser on onnxruntime-web, with a WASM SIMD MatMulNBits kernel"
+type: software
+authors:
+  - given-names: Aninda
+    family-names: Ray
+    orcid: "https://orcid.org/0009-0007-3029-8265"
+repository-code: "https://github.com/aray-17/ort-web-custom"
+license: Apache-2.0
+version: "0.1.0"
+abstract: >-
+  A WASM SIMD MatMulNBits kernel for onnxruntime-web 1.30, a decode engine, a model converter and
+  correctness gates that run Qwen language models on the CPU in the browser. On Qwen2.5 1.5B decoding
+  goes from 0.20 to 20.8 tokens/s with output matching native onnxruntime.
+keywords:
+  - webassembly
+  - wasm-simd
+  - onnxruntime
+  - llm
+  - browser-inference
+  - quantization

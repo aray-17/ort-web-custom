@@ -1,0 +1,26 @@
+ort-web-custom
+Copyright 2026 Aninda Ray (ORCID: 0009-0007-3029-8265)
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+It includes and modifies ONNX Runtime, Copyright (c) Microsoft Corporation,
+licensed under the MIT License:
+
+  - vendor/ort-custom/ is compiled ONNX Runtime v1.30.0 with this project's
+    changes. The ONNX Runtime licence is in vendor/ONNXRUNTIME-LICENSE, and
+    the third-party components statically linked into it (abseil, protobuf,
+    onnx, re2, Eigen and others) are listed with their licences in
+    vendor/ThirdPartyNotices.txt. Both files must accompany any copy of
+    these binaries.
+  - custom/ort-v1.30.0-wasm-matmulnbits.patch contains context lines from
+    ONNX Runtime source, which remain under the MIT License.
+  - third_party/onnxruntime/src is a git submodule pointing at an unmodified
+    mirror of the ONNX Runtime v1.30.0 source. It is not part of this
+    repository's contents and keeps its own MIT licence.
+
+"ONNX Runtime" is a trademark of Microsoft Corporation. This project is not
+affiliated with or endorsed by Microsoft. "Qwen" is a trademark of Alibaba
+Cloud; the same applies.
+
+No model weights are included. The Qwen models this project converts are
+distributed by Alibaba Cloud under their own licences.

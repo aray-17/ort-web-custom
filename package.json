@@ -1,0 +1,20 @@
+{
+  "name": "ort-web-custom",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Qwen in the browser on onnxruntime-web 1.30: a WASM SIMD MatMulNBits kernel, a decode engine, a converter and correctness gates",
+  "author": "Aninda Ray (https://orcid.org/0009-0007-3029-8265)",
+  "license": "Apache-2.0",
+  "scripts": {
+    "convert": "python3 tools/convert.py",
+    "verify": "python3 tools/verify.py",
+    "serve": "python3 serve.py",
+    "bench:wasm": "node --expose-gc bench/node_run.mjs model exact",
+    "profile:wasm": "node bench/profile_wasm.mjs model"
+  },
+  "dependencies": {
+    "onnxruntime-web": "1.30.0",
+    "@huggingface/tokenizers": "0.2.0"
+  }
+}

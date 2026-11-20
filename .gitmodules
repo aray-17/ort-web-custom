@@ -1,0 +1,4 @@
+[submodule "third_party/onnxruntime/src"]
+	path = third_party/onnxruntime/src
+	url = ../onnxruntime-v1.30.0-mirror.git
+	shallow = true

@@ -1,0 +1,304 @@
+[
+  {
+    "label": "matmulnbits 4-bit fp32",
+    "op": "matmulnbits",
+    "bits": 4,
+    "f16": false,
+    "zero_points": false,
+    "ep": "webgpu",
+    "bundle": "ort.jspi.min.mjs",
+    "adapter": {
+      "vendor": "apple",
+      "arch": "metal-3",
+      "f16": true
+    },
+    "values": 128,
+    "nonFinite": 0,
+    "rel": 7.360516013391428e-08,
+    "tol": 0.0001,
+    "pass": true,
+    "sampleGot": [
+      0.22432179749011993,
+      0.027869466692209244,
+      -0.0912679061293602,
+      -0.08858085423707962
+    ],
+    "sampleWant": [
+      0.22432172298431396,
+      0.02786945551633835,
+      -0.09126792848110199,
+      -0.08858084678649902
+    ]
+  },
+  {
+    "label": "matmulnbits 4-bit fp16",
+    "op": "matmulnbits",
+    "bits": 4,
+    "f16": true,
+    "zero_points": false,
+    "ep": "webgpu",
+    "bundle": "ort.jspi.min.mjs",
+    "adapter": {
+      "vendor": "apple",
+      "arch": "metal-3",
+      "f16": true
+    },
+    "values": 128,
+    "nonFinite": 0,
+    "rel": 0.0006812814893037113,
+    "tol": 0.05,
+    "pass": true,
+    "sampleGot": [
+      0.2242431640625,
+      0.02789306640625,
+      -0.0914306640625,
+      -0.0889892578125
+    ],
+    "sampleWant": [
+      0.22439251840114594,
+      0.02786128781735897,
+      -0.0912129133939743,
+      -0.0885978415608406
+    ]
+  },
+  {
+    "label": "matmulnbits 8-bit fp32",
+    "op": "matmulnbits",
+    "bits": 8,
+    "f16": false,
+    "zero_points": false,
+    "ep": "webgpu",
+    "bundle": "ort.jspi.min.mjs",
+    "adapter": {
+      "vendor": "apple",
+      "arch": "metal-3",
+      "f16": true
+    },
+    "values": 128,
+    "nonFinite": 0,
+    "rel": 1.3235236408123603e-07,
+    "tol": 0.0001,
+    "pass": true,
+    "sampleGot": [
+      2.936023712158203,
+      -16.04670524597168,
+      0.32697609066963196,
+      -6.699594974517822
+    ],
+    "sampleWant": [
+      2.9360246658325195,
+      -16.04670524597168,
+      0.3269762694835663,
+      -6.6995954513549805
+    ]
+  },
+  {
+    "label": "matmulnbits 8-bit fp16",
+    "op": "matmulnbits",
+    "bits": 8,
+    "f16": true,
+    "zero_points": false,
+    "ep": "webgpu",
+    "bundle": "ort.jspi.min.mjs",
+    "adapter": {
+      "vendor": "apple",
+      "arch": "metal-3",
+      "f16": true
+    },
+    "values": 128,
+    "nonFinite": 0,
+    "rel": 0.0007177890429585325,
+    "tol": 0.05,
+    "pass": true,
+    "sampleGot": [
+      2.94140625,
+      -16.046875,
+      0.32373046875,
+      -6.6953125
+    ],
+    "sampleWant": [
+      2.93680739402771,
+      -16.05206298828125,
+      0.3267621695995331,
+      -6.697625637054443
+    ]
+  },
+  {
+    "label": "gatherblockquantized 4-bit fp32",
+    "op": "gatherblockquantized",
+    "bits": 4,
+    "f16": false,
+    "zero_points": false,
+    "ep": "webgpu",
+    "bundle": "ort.jspi.min.mjs",
+    "adapter": {
+      "vendor": "apple",
+      "arch": "metal-3",
+      "f16": true
+    },
+    "values": 2048,
+    "nonFinite": 0,
+    "rel": 0,
+    "tol": 0.0001,
+    "pass": true,
+    "sampleGot": [
+      -0.01801540143787861,
+      0.054046206176280975,
+      -0.10809241235256195,
+      0.10809241235256195
+    ],
+    "sampleWant": [
+      -0.01801540143787861,
+      0.054046206176280975,
+      -0.10809241235256195,
+      0.10809241235256195
+    ]
+  },
+  {
+    "label": "gatherblockquantized 4-bit fp16",
+    "op": "gatherblockquantized",
+    "bits": 4,
+    "f16": true,
+    "zero_points": false,
+    "ep": "webgpu",
+    "bundle": "ort.jspi.min.mjs",
+    "adapter": {
+      "vendor": "apple",
+      "arch": "metal-3",
+      "f16": true
+    },
+    "values": 2048,
+    "nonFinite": 0,
+    "rel": 0.0002769571639586411,
+    "tol": 0.05,
+    "pass": true,
+    "sampleGot": [
+      -0.0180206298828125,
+      0.0540771484375,
+      -0.108154296875,
+      0.108154296875
+    ],
+    "sampleWant": [
+      -0.0180206298828125,
+      0.0540618896484375,
+      -0.108123779296875,
+      0.108123779296875
+    ]
+  },
+  {
+    "label": "gatherblockquantized 8-bit fp32",
+    "op": "gatherblockquantized",
+    "bits": 8,
+    "f16": false,
+    "zero_points": false,
+    "ep": "webgpu",
+    "bundle": "ort.jspi.min.mjs",
+    "adapter": {
+      "vendor": "apple",
+      "arch": "metal-3",
+      "f16": true
+    },
+    "values": 2048,
+    "nonFinite": 0,
+    "rel": 0,
+    "tol": 0.0001,
+    "pass": true,
+    "sampleGot": [
+      0.48910093307495117,
+      0.5845353007316589,
+      1.4315149784088135,
+      -0.023858582600951195
+    ],
+    "sampleWant": [
+      0.48910093307495117,
+      0.5845353007316589,
+      1.4315149784088135,
+      -0.023858582600951195
+    ]
+  },
+  {
+    "label": "gatherblockquantized 8-bit fp16",
+    "op": "gatherblockquantized",
+    "bits": 8,
+    "f16": true,
+    "zero_points": false,
+    "ep": "webgpu",
+    "bundle": "ort.jspi.min.mjs",
+    "adapter": {
+      "vendor": "apple",
+      "arch": "metal-3",
+      "f16": true
+    },
+    "values": 2048,
+    "nonFinite": 0,
+    "rel": 0.0003681059224791934,
+    "tol": 0.05,
+    "pass": true,
+    "sampleGot": [
+      0.4892578125,
+      0.58447265625,
+      1.431640625,
+      -0.02386474609375
+    ],
+    "sampleWant": [
+      0.489227294921875,
+      0.584686279296875,
+      1.431884765625,
+      -0.02386474609375
+    ]
+  },
+  {
+    "label": "matmulnbits 4-bit fp32 [wasm]",
+    "op": "matmulnbits",
+    "bits": 4,
+    "f16": false,
+    "zero_points": false,
+    "ep": "wasm",
+    "bundle": "ort.wasm.min.mjs",
+    "adapter": null,
+    "values": 128,
+    "nonFinite": 0,
+    "rel": 1.4721032026782856e-07,
+    "tol": 0.0001,
+    "pass": true,
+    "sampleGot": [
+      0.2243216633796692,
+      0.027869433164596558,
+      -0.0912679135799408,
+      -0.08858084678649902
+    ],
+    "sampleWant": [
+      0.22432172298431396,
+      0.02786945551633835,
+      -0.09126792848110199,
+      -0.08858084678649902
+    ]
+  },
+  {
+    "label": "matmulnbits 8-bit fp32 [wasm]",
+    "op": "matmulnbits",
+    "bits": 8,
+    "f16": false,
+    "zero_points": false,
+    "ep": "wasm",
+    "bundle": "ort.wasm.min.mjs",
+    "adapter": null,
+    "values": 128,
+    "nonFinite": 0,
+    "rel": 7.444820479569526e-08,
+    "tol": 0.0001,
+    "pass": true,
+    "sampleGot": [
+      2.9360244274139404,
+      -16.046703338623047,
+      0.32697582244873047,
+      -6.699596405029297
+    ],
+    "sampleWant": [
+      2.9360246658325195,
+      -16.04670524597168,
+      0.3269762694835663,
+      -6.6995954513549805
+    ]
+  }
+]
