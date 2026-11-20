@@ -17,7 +17,7 @@ Copy that directory into your app, then from inside it produce a model to run:
 ```sh
 pip install onnx numpy
 python3 tools/convert.py --model qwen3.5-0.8b   # downloads and converts; shards anything over 1.9 GB
-python3 tools/convert.py --list                 # qwen3.5-0.8b, qwen3-1.7b, qwen2.5-1.5b, qwen2.5-coder-3b
+python3 tools/convert.py --list                 # every preset: Qwen, Llama 3.2, Gemma 3, LFM3, Aion
 ```
 
 Serve everything with `Cross-Origin-Opener-Policy: same-origin` and
@@ -302,10 +302,13 @@ createEngine(ort, tokenizer, {
 
   config,                 // the model's config.json, parsed. Gives the layer count and, for Qwen3.5, which
                           // layers are linear attention -- needed before the session exists, because
-                          // preferredOutputLocation is a create-time option. A mismatch warns.
+                          // preferredOutputLocation is a create-time option -- and the RoPE layout that
+                          // trimming re-rotates with. A mismatch warns.
   numLayers,              // only if you pass no config
-  thinking: false,        // Qwen3 / Qwen3.5: open a <think> block before each answer
-  system,                 // system prompt; Qwen2.5's default is used only for Qwen2.5
+  thinking: false,        // Qwen3 / Qwen3.5 / LFM3: open a <think> block before each answer
+  system,                 // system prompt; Qwen2.5's default is used only for Qwen2.5. Gemma has no
+                          // system role, so its template folds this into the first user turn
+  date,                   // the date Llama 3.2's and Aion's templates print (Date or 'YYYY-MM-DD'); today
   sampling: GREEDY,       // { temperature, topK, topP, presencePenalty, seed }; temperature 0 = greedy
   kvOnGpu: false,         // WebGPU only: keep the KV cache in device memory
   kvDtype: 'auto',        // read off the session; override only if you must
@@ -316,13 +319,14 @@ createEngine(ort, tokenizer, {
   sinkTokens: 32,         // entries kept from the front when trimming
   recentTokens: 3072,     // entries kept from the back
   trimAt: 3686,           // cache length that triggers an automatic trim
-  ropeTheta,              // read from config; must match the model for re-rotation to be correct
+  ropeTheta,              // fallback only; per-layer RoPE comes from config (see ropeTables)
 })
 ```
 
-Returned: `step`, `generate`, `chatTurn`, `reset`, `decode`, `splitReply`, `trimKV`, `dispose`; the
-read-only `ctx`, `cacheLen`, `kvMB`, `maxContext`, `kvDtype`, `layers`, `hybrid`, `canTrim`, `family`,
-`recommendedSampling`; and a settable `sampling`.
+Returned: `step`, `generate`, `chatTurn`, `reset`, `decode`, `splitReply`, `turnIds`, `closeIds`, `trimKV`,
+`dispose`, `cacheTensor`; the read-only `ctx`, `cacheLen`, `kvMB`, `maxContext`, `kvDtype`, `layers`, `hybrid`,
+`canTrim`, `trimBlocked` (why not, when it cannot), `family`, `recommendedSampling`; and a settable `sampling`.
+`chatFormat(tokenizer, opts)` and `ropeTables(config, layers, headDim)` are exported on their own.
 
 - `chatTurn(text, maxNew, onToken, { sampling })` throws an error with `code: 'CONTEXT_FULL'` *before*
   starting a turn that could overrun `maxContext`, rather than failing halfway through it.
@@ -330,16 +334,20 @@ read-only `ctx`, `cacheLen`, `kvMB`, `maxContext`, `kvDtype`, `layers`, `hybrid`
   while streaming.
 - `recommendedSampling` is the model card's setting for the model and mode: Qwen3's card warns that greedy
   decoding with thinking on can repeat endlessly. Reference checks always pass `GREEDY` explicitly.
-- **Qwen3.5 cannot be trimmed.** Its linear-attention layers hold a running state that summarises the whole
-  context, so `trimKV()` throws and `autoTrim` is ignored. Call `reset()` when the context fills.
+- **Some models cannot be trimmed.** Hybrids (Qwen3.5, LFM3) hold a convolution or linear-attention state
+  that summarises the whole context, and Aion's full-attention layers use YaRN RoPE, which the re-rotation
+  does not reproduce. For these `trimKV()` throws, `autoTrim` is ignored and `trimBlocked` says why. Call
+  `reset()` when the context fills.
 
 **Call `dispose()` when you are done with a model.** Each session owns the weights — 1.15 GB for the 1.5B,
 2.2 GB for the 3B — inside a 4 GiB address space. Two live sessions is tight and three throws
 `std::bad_alloc`. If your app switches models at runtime, dispose the old engine before creating the new
 one rather than relying on garbage collection.
 
-`ropeTheta` matters only when trimming: it must match the model's `config.json`, or the re-rotation moves
-the retained keys to the wrong positions. Qwen2.5 uses `1e6`; other families differ.
+Trimming re-rotates the retained keys, so it needs each layer's RoPE frequencies. `ropeTables()` reads them
+from `config.json`: a different base per layer type (Gemma 3's sliding and global layers), and Llama 3.x's
+`llama3` frequency schedule. `bench/kv_trim.mjs --rotation` checks the result against a fresh prefill at
+layer 0, whose keys depend only on token and position; a wrong base fails it by orders of magnitude.
 
 ### Where the model bytes actually live (it is not MEMFS)
 
@@ -496,19 +504,27 @@ path the weights must live in the heap for any model, because the CPU kernels re
 
 ### Model-specific: the conversion and the decode loop
 
-| File | What is baked in | If you swap the model |
+| File | What is model-specific | If you add a model |
 |---|---|---|
-| `tools/convert.py` | `model.embed_tokens.weight`, the `Transpose(embedding) -> MatMul` lm_head, `BLOCK = 32` | Rewrite, or skip entirely |
-| `src/engine.mjs` | `L = 28`, `KVH = 2`, `HD = 128`, EOS ids, the ChatML system prompt | Change the five constants and the template |
-| `refs/reference.json` | Qwen's prompt and 32 reference tokens | Regenerate for the new model |
+| `tools/convert.py` | one preset per export: which fault it has (`tie8`, `embed-only`, `keep`, `fp32`) | Add a preset; write a mode only for a new fault |
+| `src/engine.mjs` | `chatFormat()`: the chat format of each family (Qwen, LFM3, Llama 3, Gemma 3, Aion) | Add a branch, and the same one in `bench/native_ref.py` |
+| `refs/<model>.json` | a native-onnxruntime conversation for that model | `bench/native_ref.py` writes it |
 
-`tools/convert.py` is the part most tied to Qwen, and you may not need it at all. It exists to fix one
-specific packaging fault: an fp32 embedding that is more than half the file, tied to an lm_head expressed
-as a Transpose that ORT folds into a second copy. If your model's export does not have that fault, convert
-nothing — the kernel does not care how the model was produced.
+Everything else the engine needs it reads off the session and `config.json`: which cache tensors exist
+(attention KV, convolution state, recurrent state), their shapes and dtype, whether the model takes
+`position_ids` or `num_logits_to_keep`, and the RoPE layout used for trimming. Ten models from five
+families run through the same code (docs/FINDINGS.md sections 9 and 10).
 
-`src/engine.mjs` is ~100 lines and deliberately small. Retargeting it is changing the layer/head constants
-and the chat template, not a rewrite.
+`tools/convert.py` fixes packaging faults, and you may not need it at all. The original one is an fp32
+embedding that is more than half the file, tied to an lm_head expressed as a Transpose that ORT folds into a
+second copy (Qwen2.5, Qwen3, Llama 3.2). Others: a tied embedding stored twice (Gemma 3), oversized rotary
+tables (Qwen3.5, LFM3), and fp16 activations the CPU kernel cannot use (Aion). If your model's export has
+none of these, convert nothing; the kernel does not care how the model was produced.
+
+The chat format is the one thing written by hand, because the engine feeds a conversation incrementally
+and cannot re-render a Jinja template per turn. Two checks keep it honest: `bench/native_ref.py` renders
+the model's own `chat_template` with jinja2 and compares, and `bench/check_ref.mjs` checks that
+`chatFormat()` reproduces the reference's prompts token for token.
 
 ### What actually limits which models fit
 
@@ -518,6 +534,7 @@ On the **WASM CPU** path the weights live in a wasm32 address space capped at 4 
 |---|---|---|---|---|
 | Qwen2.5 1.5B Instruct | 1.07 GiB | 1,154 MB | 20.8 tok/s | **measured**, ~2.6 GiB spare |
 | Qwen2.5 Coder 3B Instruct | 2.14 GB | 2,207 MB | 11.4 tok/s | **measured**, ~1.6 GiB spare |
+| Llama 3.2 3B Instruct | 2.16 GiB | 2,384 MB (after a 4-turn check) | 6.4 tok/s at 450 tokens of context | **measured**, ~1.6 GiB spare |
 | A ~7B 4-bit export | ~4 GB | — | — | does not fit |
 
 The 3B rows are measurements; the 7B row is arithmetic. An MLAS-dispatch build would not fit the 3B

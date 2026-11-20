@@ -1,6 +1,11 @@
 // Does KV-cache trimming actually preserve behaviour, and where does it start to hurt?
 //
-// Three checks, in increasing severity:
+// Three checks, in increasing severity, after a check of the re-rotation itself:
+//
+//   rotation  Prefill, trim, and compare the layer-0 keys with a fresh prefill of exactly the kept tokens.
+//             Layer-0 keys depend only on token and position, so the re-rotated cache must reproduce them
+//             to float rounding. This is what catches a wrong RoPE frequency (per-layer bases in Gemma 3,
+//             llama3 scaling in Llama 3.x). `--rotation` runs only this check, for any model.
 //
 //   noop      Trim with a window large enough to keep everything. Must be bit-identical to not trimming:
 //             this validates the slicing itself, separately from any question about lost context.
@@ -11,7 +16,7 @@
 //   fluency   After a trim, does generation stay coherent, or collapse into repetition? Measured as the
 //             ratio of distinct 4-grams, which drops sharply when a model degenerates.
 //
-// Usage: THREADS=6 node bench/kv_trim.mjs [modelDir]
+// Usage: THREADS=6 node bench/kv_trim.mjs [modelDir] [--rotation]
 import fs from 'fs';
 import { hookWasmMemory, heapMB, createEngine } from '../src/engine.mjs';
 
@@ -20,7 +25,9 @@ const ort = await import('onnxruntime-web');
 ort.env.wasm.numThreads = Number(process.env.THREADS || 1);
 ort.env.logLevel = 'error';
 
-const dir = process.argv[2] || 'model';
+const args = process.argv.slice(2);
+const dir = args.find(a => !a.startsWith('--')) || 'model';
+const rotationOnly = args.includes('--rotation');
 const { Tokenizer } = await import('@huggingface/tokenizers');
 const tok = new Tokenizer(
   JSON.parse(fs.readFileSync(`${dir}/tokenizer.json`)),
@@ -29,8 +36,29 @@ const tok = new Tokenizer(
 
 async function engine(opts = {}) {
   const model = new Uint8Array(fs.readFileSync(`${dir}/model.onnx`));
-  const data = new Uint8Array(fs.readFileSync(`${dir}/model.onnx_data`));
-  return createEngine(ort, tok, { model, data, ep: 'wasm', ...opts });
+  const data = fs.existsSync(`${dir}/model.json`)
+    ? JSON.parse(fs.readFileSync(`${dir}/model.json`)).externalData.map(path => ({ path, data: new Uint8Array(fs.readFileSync(`${dir}/${path}`)) }))
+    : new Uint8Array(fs.readFileSync(`${dir}/model.onnx_data`));
+  const config = fs.existsSync(`${dir}/config.json`) ? JSON.parse(fs.readFileSync(`${dir}/config.json`)) : null;
+  return createEngine(ort, tok, { model, data, ep: 'wasm', config, ...opts });
+}
+
+// ---------------------------------------------------------------- 0. the re-rotation itself
+async function rotationCheck(e) {
+  if (!e.canTrim) return { verdict: `n/a (${e.trimBlocked})`, ok: true };
+  const ids = Array.from(tok.encode('The quick brown fox jumps over the lazy dog while the band plays on. '.repeat(6),
+    { add_special_tokens: false }).ids);
+  const sink = 4, recent = 24, name = 'past_key_values.0.key';
+  const keys = async () => { const t = e.cacheTensor(name); return Float32Array.from(t.location === 'gpu-buffer' ? await t.getData() : t.data); };
+  e.reset(); await e.step(ids); await e.trimKV({ sink, recent });
+  const trimmed = await keys();
+  e.reset(); await e.step([...ids.slice(0, sink), ...ids.slice(-recent)]);
+  const fresh = await keys();
+  e.reset();
+  let maxAbs = 0, maxRef = 0;
+  for (let i = 0; i < fresh.length; i++) { maxAbs = Math.max(maxAbs, Math.abs(trimmed[i] - fresh[i])); maxRef = Math.max(maxRef, Math.abs(fresh[i])); }
+  const rel = maxAbs / maxRef, ok = trimmed.length === fresh.length && rel < 1e-3;
+  return { verdict: `${ids.length} tokens -> ${sink}+${recent}, layer-0 keys vs fresh prefill: max rel err ${rel.toExponential(2)} ${ok ? 'ok' : 'FAIL'}`, ok };
 }
 
 function distinctNgramRatio(ids, n = 4) {
@@ -42,6 +70,9 @@ function distinctNgramRatio(ids, n = 4) {
 
 const eng = await engine();
 console.log(`loaded ${dir}, heap ${heapMB()} MB, threads ${ort.env.wasm.numThreads}\n`);
+const rot = await rotationCheck(eng);
+console.log(`rotation        ${rot.verdict}`);
+if (rotationOnly) process.exit(rot.ok ? 0 : 1);
 
 // ---------------------------------------------------------------- 1. no-op trim
 // A window that already covers the whole cache must drop nothing and touch nothing.
@@ -120,4 +151,4 @@ console.log(`\nfluency after trims  cache ${e3.cacheLen}, distinct 4-gram ratio 
 console.log(`   ${tok.decode(lastIds).replace(/\n/g, ' ').slice(0, 160)}`);
 
 console.log(`\nfinal heap ${heapMB()} MB`);
-process.exit(droppedNoop === 0 && continued === 'ok' && fluent ? 0 : 1);
+process.exit(rot.ok && droppedNoop === 0 && continued === 'ok' && fluent ? 0 : 1);

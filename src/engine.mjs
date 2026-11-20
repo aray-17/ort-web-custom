@@ -1,12 +1,13 @@
 // Copyright 2026 Aninda Ray (ORCID: 0009-0007-3029-8265)
 // SPDX-License-Identifier: Apache-2.0
 //
-// Minimal Qwen decode engine over onnxruntime-web (Node, browser main thread, or Worker).
-// Greedy decode, persistent cache across turns, cache kept on GPU for the webgpu EP.
-// Serves Qwen2.5 and Qwen3 (attention-only, a KV cache per layer) and Qwen3.5 (hybrid: Gated DeltaNet
-// linear-attention layers carrying a fixed-size conv + recurrent state, with a full-attention layer every
-// fourth). Everything model-specific -- which cache tensors exist, their shapes and dtype, the special
-// token ids -- is read from the session, the tokenizer and config.json rather than assumed.
+// Minimal decode engine for small language models over onnxruntime-web (Node, browser main thread, or
+// Worker). Greedy or sampled decode, persistent cache across turns, cache kept on GPU for the webgpu EP.
+// Serves attention-only models (Qwen2.5, Qwen3, Llama 3.2, Gemma 3, Aion: a KV cache per layer) and
+// hybrids that carry a fixed-size state beside it (Qwen3.5: Gated DeltaNet conv + recurrent state;
+// LFM3: short-convolution state). Everything model-specific -- which cache tensors exist, their shapes and
+// dtype, the chat format and its special tokens, the RoPE layout -- is read from the session, the
+// tokenizer and config.json rather than assumed.
 export const wasmMems = [];
 export function hookWasmMemory() {
   const add = m => { if (m instanceof WebAssembly.Memory && !wasmMems.includes(m)) wasmMems.push(m); };
@@ -72,7 +73,112 @@ export const RECOMMENDED_SAMPLING = Object.freeze({
   qwen3: { thinking: { temperature: 0.6, topP: 0.95, topK: 20, presencePenalty: 0 },
            instruct: { temperature: 0.7, topP: 0.8, topK: 20, presencePenalty: 0 } },
   'qwen2.5': { thinking: GREEDY, instruct: GREEDY },
+  // generation_config.json of each export. Llama sets no top-k, so the picker's cap of 256 applies.
+  llama3: { thinking: GREEDY, instruct: { temperature: 0.6, topP: 0.9, topK: 0, presencePenalty: 0 } },
+  gemma3: { thinking: GREEDY, instruct: { temperature: 1.0, topP: 0.95, topK: 64, presencePenalty: 0 } },
+  // The LFM3 card's example settings. It also uses repetition_penalty 1.1, which this sampler does not have.
+  lfm3: { thinking: { temperature: 0.6, topP: 0.95, topK: 50, presencePenalty: 0 },
+          instruct: { temperature: 0.1, topP: 1.0, topK: 50, presencePenalty: 0 } },
+  // Aion's card gives no sampling advice and its genai_config.json decodes greedily (top_k 1).
+  aion: { thinking: GREEDY, instruct: GREEDY },
 });
+
+const pad2 = n => String(n).padStart(2, '0');
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/**
+ * The chat format a tokenizer speaks, written out from each model's own chat_template for the cases this
+ * engine uses: an optional system prompt, alternating user and assistant turns, and thinking on or off.
+ * bench/native_ref.py writes the same strings and checks them against the real template with jinja2, and
+ * bench/check_ref.mjs checks that this function reproduces the reference's prompts token for token.
+ *
+ * The family is recognised by its special tokens, not by config.json's model_type: the Aion WebGPU export
+ * calls itself qwen3 there. Returns
+ *   family     key into RECOMMENDED_SAMPLING
+ *   start      text that opens the conversation (BOS, the system block), once
+ *   user(u, first)  one user turn; `first` is true for the opening turn
+ *   open       the assistant header the model continues from (with the empty or open think block)
+ *   end, after the token that closes an assistant turn, and the text the template puts after it
+ *   eos        token strings that end a reply
+ *   think      [open, close] think tokens when the model reasons in a block, else null
+ * `date` fills templates that print one (Llama 3.2, Aion); a Date or a 'YYYY-MM-DD' string.
+ */
+export function chatFormat(tok, { config = null, hybrid = false, system, thinking = false, date } = {}) {
+  const has = s => tok.token_to_id(s) != null;
+  const cfg = config?.text_config ?? config ?? {};
+  const d = date instanceof Date ? date : date ? new Date(`${date}T12:00:00Z`) : new Date();
+  const ymd = `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
+  const sys = system ?? '';
+  if (has('<|start_header_id|>')) {
+    return { family: 'llama3', think: null, end: '<|eot_id|>', after: '', eos: ['<|eot_id|>', '<|end_of_text|>', '<|eom_id|>'],
+      start: '<|begin_of_text|><|start_header_id|>system<|end_header_id|>\n\nCutting Knowledge Date: December 2023\n' +
+             `Today Date: ${pad2(d.getUTCDate())} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}\n\n${sys.trim()}<|eot_id|>`,
+      user: u => `<|start_header_id|>user<|end_header_id|>\n\n${u.trim()}<|eot_id|>`,
+      open: '<|start_header_id|>assistant<|end_header_id|>\n\n' };
+  }
+  if (has('<start_of_turn>')) {
+    // Gemma has no system role: the template folds a system prompt into the first user turn.
+    return { family: 'gemma3', think: null, end: '<end_of_turn>', after: '\n', eos: ['<end_of_turn>', '<eos>'], start: '<bos>',
+      user: (u, first) => `<start_of_turn>user\n${first && sys ? sys + '\n\n' : ''}${u.trim()}<end_of_turn>\n`,
+      open: '<start_of_turn>model\n' };
+  }
+  if (has('<|assistant|>') && has('<|end|>') && has('<|system|>')) {
+    return { family: 'aion', think: null, end: '<|end|>', after: '', eos: ['<|end|>', '<|endoftext|>'],
+      start: '<|system|>You are Aion Instruct, a large language model trained by Microsoft.\nKnowledge cutoff: 2025-12\n' +
+             `Current date: ${ymd}${sys ? '\n\n' + sys : ''}<|end|>`,
+      user: u => `<|user|>${u}<|end|>`, open: '<|assistant|>' };
+  }
+  if (!has('<|im_end|>')) throw new Error('unrecognised chat format: no Llama 3, Gemma, Aion or ChatML special tokens');
+  const think = has('<think>') && has('</think>') ? ['<think>', '</think>'] : null;
+  const chatml = { end: '<|im_end|>', after: '\n', eos: ['<|im_end|>', '<|endoftext|>'].filter(has), think,
+    user: u => `<|im_start|>user\n${u}<|im_end|>\n` };
+  const sysBlock = s => (s ? `<|im_start|>system\n${s}<|im_end|>\n` : '');
+  if (String(cfg.model_type ?? '').startsWith('lfm') || has('<|startoftext|>')) {
+    // LFM3's template opens with its BOS and closes the think block without newlines.
+    return { ...chatml, family: 'lfm3', start: '<|startoftext|>' + sysBlock(sys),
+      open: '<|im_start|>assistant\n' + (!think ? '' : thinking ? '<think>' : '<think></think>') };
+  }
+  // Qwen. Qwen2.5's template opens with a default system prompt when none is given; Qwen3 and Qwen3.5 have
+  // none. Linear-attention layers mean Qwen3.5, a <think> token Qwen3.
+  return { ...chatml, family: hybrid ? 'qwen3.5' : think ? 'qwen3' : 'qwen2.5', start: sysBlock(system ?? (think ? '' : QWEN25_SYS)),
+    open: '<|im_start|>assistant\n' + (!think ? '' : thinking ? '<think>\n' : '<think>\n\n</think>\n\n') };
+}
+
+/**
+ * Per-layer RoPE inverse frequencies for re-rotating a trimmed KV cache, or a reason it cannot be done.
+ * Handles config.json's flat rope_theta / rope_scaling and the nested rope_parameters keyed by layer type
+ * (Gemma 3, LFM3, Aion), with the default and llama3 (Llama 3.x) frequency schedules. Anything else --
+ * YaRN, partial rotary -- is refused rather than approximated: a wrong rotation does not fail, it quietly
+ * scrambles every retained key.
+ */
+export function ropeTables(cfg, numLayers, headDim, fallbackTheta = 1e6) {
+  const types = Array.isArray(cfg.layer_types) ? cfg.layer_types : null;
+  const rp = cfg.rope_parameters;
+  const out = [];
+  for (let i = 0; i < numLayers; i++) {
+    const lt = types?.[i] ?? 'full_attention';
+    let p = rp && typeof rp === 'object' && rp[lt] && typeof rp[lt] === 'object' ? rp[lt] : rp ?? {};
+    if (!rp && cfg.rope_scaling) p = { ...cfg.rope_scaling };
+    const theta = p.rope_theta ?? cfg.rope_theta ?? fallbackTheta;
+    const type = p.rope_type ?? p.type ?? 'default';
+    if ((p.partial_rotary_factor ?? cfg.partial_rotary_factor ?? 1) !== 1) return { reason: `layer ${i} rotates only part of each head` };
+    const half = headDim / 2, inv = new Float64Array(half);
+    for (let j = 0; j < half; j++) inv[j] = Math.pow(theta, (-2 * j) / headDim);
+    if (type === 'llama3') {
+      const { factor, low_freq_factor: lo, high_freq_factor: hi, original_max_position_embeddings: orig } = p;
+      const loWave = orig / lo, hiWave = orig / hi;
+      for (let j = 0; j < half; j++) {
+        const wave = 2 * Math.PI / inv[j];
+        if (wave > loWave) inv[j] /= factor;
+        else if (wave >= hiWave) { const s = (orig / wave - lo) / (hi - lo); inv[j] = (1 - s) * inv[j] / factor + s * inv[j]; }
+      }
+    } else if (type !== 'default') {
+      return { reason: `layer ${i} uses ${type} RoPE scaling` };
+    }
+    out.push(inv);
+  }
+  return { inv: out };
+}
 
 // mulberry32: small, fast, and good enough to pick tokens from a seeded stream.
 function rng(seed) {
@@ -122,7 +228,7 @@ export function makePicker(s = GREEDY) {
 export async function createEngine(ort, tok, { model, data, ep, kvOnGpu = false, keepLogits = false,
                                                maxContext = DEFAULT_MAX_CONTEXT, kvDtype = 'auto', numLayers,
                                                config = null, autoTrim = false, sinkTokens = 32, ropeTheta,
-                                               system, thinking = false, sampling = GREEDY,
+                                               system, thinking = false, sampling = GREEDY, date,
                                                recentTokens = Math.floor(DEFAULT_MAX_CONTEXT * 0.75),
                                                trimAt = Math.floor(DEFAULT_MAX_CONTEXT * 0.9) }) {
   // A Qwen3.5 config nests the text model under text_config when it comes from the multimodal repo.
@@ -187,6 +293,8 @@ export async function createEngine(ort, tok, { model, data, ep, kvOnGpu = false,
       if (typeof d === 'number' && d >= 0) return d;
       if (i === 0) return 1;                                   // batch
       if (isKV(nm) && i === 2) return 0;                       // past_sequence_length
+      // onnxruntime-genai WebGPU exports (Aion) leave the head size symbolic; config.json has it.
+      if (isKV(nm) && i === 3 && (cfg.head_dim || cfg.hidden_size)) return cfg.head_dim ?? cfg.hidden_size / cfg.num_attention_heads;
       throw new Error(`${nm}: cannot resolve symbolic dimension ${d} at axis ${i}`);
     });
   };
@@ -205,27 +313,35 @@ export async function createEngine(ort, tok, { model, data, ep, kvOnGpu = false,
   const wantsPositionIds = inputNames.includes('position_ids');
   const wantsLogitsToKeep = inputNames.includes('num_logits_to_keep');
 
-  // Linear-attention state is a running summary of every token so far: there is nothing to slice, so the
-  // only way to shorten a hybrid model's context is reset(). Say so once rather than fail mid-conversation.
-  if (hybrid && autoTrim) {
-    console.warn('autoTrim is not available for hybrid (linear-attention) models; the context ends at maxContext.');
+  // The chat format and its special tokens come from the tokenizer (see chatFormat). Prompts are encoded
+  // without the tokenizer's own special tokens: the format writes BOS itself where the template does, and
+  // Llama's and Gemma's tokenizers would otherwise prepend a second one to every turn.
+  const enc = s => Array.from(tok.encode(s, { add_special_tokens: false }).ids);
+  const fmt = chatFormat(tok, { config, hybrid, system, thinking, date });
+  const idOf = s => tok.token_to_id(s);
+  const EOS = new Set(fmt.eos.map(idOf));
+  const END = idOf(fmt.end);
+  // Qwen3, Qwen3.5 and LFM3 can reason in a <think> block before answering. Off by default: the
+  // template's non-thinking form is an empty block, which the models follow straight to the answer.
+  const hasThink = fmt.think != null;
+  const THINK = hasThink ? idOf(fmt.think[0]) : null, THINK_END = hasThink ? idOf(fmt.think[1]) : null;
+  const family = fmt.family;
+  const AFTER = fmt.after ? enc(fmt.after) : [];
+  // The prompt for one user turn, and the tokens that close an assistant turn ending in `last`. Exposed
+  // so bench/check_ref.mjs can check them against the native reference's token stream.
+  const turnIds = (user, first) => enc((first ? fmt.start : '') + fmt.user(user, first) + fmt.open);
+  const closeIds = last => [last, ...(EOS.has(last) ? [] : [END]), ...AFTER];
+
+  // KV trimming re-rotates retained keys, so it needs every attention layer's RoPE frequencies.
+  const headDim = kvNames.length ? shapes[kvNames[0]][3] : 0;
+  const kvLayers = kvNames.filter(nm => nm.endsWith('.key')).map(nm => +nm.match(/\.(\d+)\./)[1]);
+  const rope = hybrid ? { reason: 'its recurrent state summarises the whole context and cannot be sliced' }
+    : ropeTables(cfg, Math.max(numLayers, ...kvLayers.map(i => i + 1)), headDim, ropeTheta);
+  const trimBlocked = rope.reason ?? null;
+  if (trimBlocked && autoTrim) {
+    console.warn(`autoTrim is not available for this model (${trimBlocked}); the context ends at maxContext.`);
     autoTrim = false;
   }
-
-  // Special tokens come from the tokenizer: Qwen3.5 has a 248k vocabulary, so Qwen2.5's ids are wrong there.
-  const idOf = s => { const ids = Array.from(tok.encode(s).ids ?? tok.encode(s)); return ids.length === 1 ? ids[0] : null; };
-  const IM_END = idOf('<|im_end|>'), ENDOFTEXT = idOf('<|endoftext|>');
-  const THINK = idOf('<think>'), THINK_END = idOf('</think>');
-  if (IM_END == null) throw new Error('tokenizer has no <|im_end|> token; this engine speaks the Qwen chat format');
-  const EOS = new Set([IM_END, ENDOFTEXT].filter(x => x != null));
-  // Qwen3 and Qwen3.5 can reason in a <think> block before answering. Off by default: the template's
-  // non-thinking form is an empty block, which both models follow straight to the answer.
-  const hasThink = THINK != null && THINK_END != null;
-  const sysText = system ?? (hasThink ? '' : QWEN25_SYS);
-  const SYS = sysText ? `<|im_start|>system\n${sysText}<|im_end|>\n` : '';
-  const ASSISTANT = '<|im_start|>assistant\n' + (!hasThink ? '' : thinking ? '<think>\n' : '<think>\n\n</think>\n\n');
-  // Which model card's sampling advice applies: linear-attention layers mean Qwen3.5, a <think> token Qwen3.
-  const family = hybrid ? 'qwen3.5' : hasThink ? 'qwen3' : 'qwen2.5';
 
   // pos and cacheLen are kept in step, and a trim resets both: position_ids MUST stay dense in
   // [0, cacheLen + n). That is not a design preference, it is the only scheme the graph permits. The
@@ -244,8 +360,8 @@ export async function createEngine(ort, tok, { model, data, ep, kvOnGpu = false,
     if (cacheLen + n > maxContext) {
       throw new Error(`KV cache ${cacheLen + n} exceeds maxContext ${maxContext} ` +
         `(${Math.round((cacheLen + n) * kvPerToken / 2 ** 20)} MB). ` +
-        (hybrid ? 'Call reset() to start over, or raise maxContext.'
-                : 'Call trimKV() to drop older context, reset() to start over, or raise maxContext.'));
+        (trimBlocked ? 'Call reset() to start over, or raise maxContext.'
+                     : 'Call trimKV() to drop older context, reset() to start over, or raise maxContext.'));
     }
     // The rotary Gather is unforgiving, so make a violated invariant say so here rather than surface
     // as a first-layer out-of-bounds error thirty-six layers away from the cause.
@@ -293,20 +409,20 @@ export async function createEngine(ort, tok, { model, data, ep, kvOnGpu = false,
    * renumbered contiguously, which leaves the surviving keys carrying the phase of where they used to be.
    *
    * So the retained window is re-rotated. RoPE here is the split-half convention: for head dim d, element
-   * i pairs with i + d/2 and is rotated by theta_i * position, theta_i = ropeTheta^(-2i/d). Moving a key
-   * from position p to p' is a plane rotation of that pair by theta_i * (p' - p). Every entry in the
-   * window shifts by the same amount, so the angle is constant and the cosines are computed once.
-   * Values are not rotated -- RoPE applies to K only. The sink entries keep positions 0..sink-1 and need
-   * no rotation at all.
+   * i pairs with i + d/2 and is rotated by theta_i * position, with theta_i from ropeTables (per layer:
+   * Gemma 3 uses a different base for its sliding and global layers, Llama 3.x rescales the low
+   * frequencies). Moving a key from position p to p' is a plane rotation of that pair by
+   * theta_i * (p' - p). Every entry in the window shifts by the same amount, so the angle is constant per
+   * layer and the cosines are computed once. Values are not rotated -- RoPE applies to K only. The sink
+   * entries keep positions 0..sink-1 and need no rotation at all. bench/kv_trim.mjs checks the result
+   * against a fresh prefill at layer 0, whose keys depend only on token and position.
    *
-   * Returns the number of entries dropped. Not available for hybrid models: their linear-attention layers
-   * hold a running summary of every token rather than per-token entries, so there is nothing to cut.
+   * Returns the number of entries dropped. Not available for hybrid models (their conv / linear-attention
+   * state is a running summary of every token, so there is nothing to cut) or for RoPE variants
+   * ropeTables does not reproduce exactly (YaRN, partial rotary).
    */
   async function trimKV({ sink = sinkTokens, recent = recentTokens } = {}) {
-    if (hybrid) {
-      throw new Error('trimKV is not available for hybrid (linear-attention) models: their recurrent state ' +
-        'summarises the whole context and cannot be sliced. Call reset() instead.');
-    }
+    if (trimBlocked) throw new Error(`trimKV is not available for this model: ${trimBlocked}. Call reset() instead.`);
     if (cacheLen <= sink + recent) return 0;
     if (dtype !== 'float32') {
       throw new Error(`trimKV supports float32 KV only (this session uses ${dtype}); ` +
@@ -316,23 +432,21 @@ export async function createEngine(ort, tok, { model, data, ep, kvOnGpu = false,
     const newLen = sink + recent;
     const delta = sink - keepFrom;           // every retained tail entry moves by this much (negative)
 
-    // Rotation for the shift, per pair index. cos is even and sin odd, so one table serves both halves.
-    // Head dim follows the model: 128 for Qwen2.5 and Qwen3.
-    const HD = shapes[kvNames[0]][3];
+    // Rotation for the shift, per layer and pair index. cos is even and sin odd, so one table serves both
+    // halves. Head dim follows the model: 64 for Llama 3.2 1B, 128 for Qwen, 256 for Gemma 3.
+    const HD = headDim;
     const half = HD / 2;
-    const cosD = new Float64Array(half);
-    const sinD = new Float64Array(half);
-    for (let i = 0; i < half; i++) {
-      const theta = Math.pow(ropeTheta, (-2 * i) / HD);
-      const ang = theta * delta;
-      cosD[i] = Math.cos(ang);
-      sinD[i] = Math.sin(ang);
-    }
+    const rot = rope.inv.map(inv => {
+      const cosD = new Float64Array(half), sinD = new Float64Array(half);
+      for (let i = 0; i < half; i++) { cosD[i] = Math.cos(inv[i] * delta); sinD[i] = Math.sin(inv[i] * delta); }
+      return { cosD, sinD };
+    });
 
     const next = {};
     for (const name of kvNames) {
       {
         const kind = name.endsWith('.key') ? 'key' : 'value';
+        const { cosD, sinD } = rot[+name.match(/\.(\d+)\./)[1]];
         const t = past[name];
         // A gpu-buffer tensor must come back to the CPU to be sliced; getData(true) releases the GPU copy.
         const data = t.location === 'gpu-buffer' ? await t.getData(true) : t.data;
@@ -376,7 +490,7 @@ export async function createEngine(ort, tok, { model, data, ep, kvOnGpu = false,
       out.push(r.next); picker.note(r.next); onTok?.(r.next);
       if (EOS.has(r.next) || i === maxNew - 1) break;
       // Stop at the context ceiling rather than throw mid-reply. Keep room for the turn close (the last
-      // token, <|im_end|> and a newline) unless the cache trims itself.
+      // token, the end-of-turn token and any text after it) unless the cache trims itself.
       if (!autoTrim && cacheLen + 1 + (opts.reserve ?? 0) > maxContext) { truncated = true; break; }
       r = await step([r.next], pick);
     }
@@ -385,13 +499,16 @@ export async function createEngine(ort, tok, { model, data, ep, kvOnGpu = false,
 
   // Split generated ids into the reasoning and the answer. With thinking on, the prompt already opened
   // the <think> block, so everything up to </think> is reasoning (and all of it, if the turn was cut off
-  // before the block closed). End-of-turn tokens are dropped. Safe to call on a partial turn while streaming.
-  // The tokenizer throws on an empty id list, which a reply still inside its <think> block always has.
+  // before the block closed). With thinking off the block is already closed, but a model can still emit a
+  // stray </think> (LFM3 does, after a draft answer); what comes before it is treated as reasoning too, so
+  // the tag never reaches the reply. End-of-turn tokens are dropped. Safe to call on a partial turn while
+  // streaming. The tokenizer throws on an empty id list, which a reply still inside its <think> block has.
   const decodeIds = ids => (ids.length ? tok.decode(ids) : '');
   function splitReply(ids) {
     const body = ids.filter(t => !EOS.has(t));
-    if (!hasThink || !thinking) return { text: decodeIds(body), thinking: '' };
+    if (!hasThink) return { text: decodeIds(body), thinking: '' };
     const end = body.indexOf(THINK_END);
+    if (!thinking && end < 0) return { text: decodeIds(body), thinking: '' };
     const reasoning = end < 0 ? body : body.slice(0, end);
     const answer = end < 0 ? [] : body.slice(end + 1);
     return { text: decodeIds(answer).replace(/^\s+/, ''), thinking: decodeIds(reasoning.filter(t => t !== THINK)).trim() };
@@ -399,12 +516,11 @@ export async function createEngine(ort, tok, { model, data, ep, kvOnGpu = false,
   let started = false;
   const resetChat = () => { reset(); started = false; };
   async function chatTurn(user, maxNew, onTok, opts = {}) {
-    const text = (started ? '' : SYS) + `<|im_start|>user\n${user}<|im_end|>\n` + ASSISTANT;
-    const ids = Array.from(tok.encode(text).ids ?? tok.encode(text));
+    const ids = turnIds(user, !started);
     // Refuse a turn whose prompt cannot fit (with room for a reply and the turn close), rather than fail
-    // inside it. A reply that reaches the ceiling ends early with truncated: true. A hybrid model cannot be
-    // trimmed, so the caller has to reset; an attention-only one can trimKV() first.
-    const CLOSE = 3, MIN_REPLY = 16;
+    // inside it. A reply that reaches the ceiling ends early with truncated: true. A model that cannot be
+    // trimmed needs the caller to reset; the others can trimKV() first.
+    const CLOSE = 2 + AFTER.length, MIN_REPLY = 16;
     if (!autoTrim && pos + ids.length + MIN_REPLY + CLOSE > maxContext) {
       const e = new Error(`the conversation is ${pos} tokens and this message ${ids.length}; maxContext is ${maxContext}`);
       e.code = 'CONTEXT_FULL'; throw e;
@@ -413,8 +529,7 @@ export async function createEngine(ort, tok, { model, data, ep, kvOnGpu = false,
     const tP = performance.now(); const g = await generate(ids, maxNew, onTok, { ...opts, reserve: CLOSE }); const ms = performance.now() - tP;
     // close the assistant turn in the KV cache (if we stopped on EOS it is already there)
     const last = g.tokens[g.tokens.length - 1];
-    const nl = Array.from(tok.encode('\n').ids ?? tok.encode('\n'));
-    await step([last, ...(EOS.has(last) ? [] : [IM_END]), ...nl]);   // last token + turn close, one call
+    await step(closeIds(last));   // last token + turn close, one call
     const reply = splitReply(g.tokens);
     // Why the turn ended: the model finished, the reply budget ran out, or the context did.
     const stopped = EOS.has(last) ? 'eos' : g.truncated ? 'context' : 'length';
@@ -428,13 +543,15 @@ export async function createEngine(ort, tok, { model, data, ep, kvOnGpu = false,
     await sess.release?.();
   };
 
-  return { loadMs, step, generate, chatTurn, reset: resetChat, decode: decodeIds, splitReply,
+  return { loadMs, step, generate, chatTurn, reset: resetChat, decode: decodeIds, splitReply, turnIds, closeIds,
     trimKV, dispose, maxContext, kvDtype: dtype, layers, hybrid, eos: [...EOS], kvBytesPerToken: kvPerToken,
-    canTrim: !hybrid, family, thinking: hasThink && thinking,
+    canTrim: !trimBlocked, trimBlocked, family, thinking: hasThink && thinking,
     // The model card's settings for this model and mode; applying them is the caller's choice.
     recommendedSampling: RECOMMENDED_SAMPLING[family][hasThink && thinking ? 'thinking' : 'instruct'],
     get sampling() { return sampling; }, set sampling(s) { sampling = s ?? GREEDY; },
     get ctx() { return pos; }, get cacheLen() { return cacheLen; },
+    // One cache tensor by input name (e.g. past_key_values.0.key), for tests that inspect the cache.
+    cacheTensor: nm => past[nm],
     // KV grows with context; a hybrid model's recurrent state is a fixed cost on top (~19 MB for Qwen3.5
     // 0.8B) that is there from the first token.
     get kvMB() { return Math.round((cacheLen * kvPerToken + stateBytes) / 2 ** 20); } };

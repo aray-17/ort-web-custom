@@ -1,7 +1,8 @@
-# Findings: Qwen in the browser on onnxruntime-web 1.30.0
+# Findings: small language models in the browser on onnxruntime-web 1.30.0
 
 All numbers below were measured, not estimated. Sections 1 to 8 are the Qwen2.5 work that built the
-WASM CPU path; section 9 extends it to Qwen3 and Qwen3.5.
+WASM CPU path; section 9 extends it to Qwen3 and Qwen3.5, and section 10 to Llama 3.2, Gemma 3, LFM3 and
+Aion.
 
 Two machines appear in this document:
 
@@ -751,3 +752,124 @@ repository carries it as a submodule, `third_party/onnxruntime/src`, of an unmod
 clone made before the outage. `custom/build_ort_wasm.sh` refuses any source whose `onnxruntime/` tree is not
 v1.30.0's (`4d6fa476…`, identical in upstream commit `f2c39fe2` and in the mirror). `ORT_REPO` points it at
 any other clone.
+
+
+## 10. Beyond Qwen: Llama 3.2, Gemma 3, LFM3 and Aion
+
+Six more models from four families, chosen as the small open models with published ONNX exports in
+November 2026. Measured as in section 9: M1 Pro, Chromium 153 through the workbench worker, 6 threads,
+greedy, `bench/check_ref_browser.py --speed`; Node runs say so.
+
+### Results
+
+| Model | Export | Conversion | Converted | Agreement | Decode | Prefill (~450 tok) | Heap |
+|---|---|---|---|---|---|---|---|
+| Gemma 3 270M | onnx-community q4 | `keep` | 0.26 GiB | 85/85 | 52.5 tok/s | 155 tok/s | 331 MB |
+| Gemma 3 1B | onnx-community q4 | `keep` | 0.73 GiB | 84/84 | 23.8 tok/s | 59 tok/s | 835 MB |
+| Llama 3.2 1B Instruct | onnx-community q4 | `tie8` | 0.90 GiB | 91/93 | 17.5 tok/s | 36 tok/s | 1,003 MB |
+| LFM3 1.7B | onnx-community q4 | `keep` | 1.11 GiB | 133/135 | 16.4 tok/s | 42 tok/s | 1,199 MB |
+| Aion 1.0 Instruct 2.3B | Microsoft's WebGPU (q4f16) | `fp32` | 1.34 GiB | 80/80 (fp32 reference) | 7.2 tok/s | 19 tok/s | 1,699 MB |
+| Llama 3.2 3B Instruct | onnx-community q4 | `tie8`, 3 shards | 2.16 GiB | 97/97 | 6.4 tok/s | 14 tok/s | 2,384 MB |
+
+Heap is after the 4-turn agreement check. Every model passes the check in Node and in Chromium with the
+custom kernel active, and every chat format matches the model's own template (below). The speed prompt is
+the one section 9 uses, wrapped in each model's own chat format; these models stop after 66 to 121 tokens
+rather than running to 128. Two isolated runs each, decode then prefill, best in the table:
+
+| Model | Run 1 | Run 2 |
+|---|---|---|
+| Gemma 3 270M | 52.5, 154.7 | 40.0, 138.2 |
+| Gemma 3 1B | 23.8, 58.6 | 15.2, 35.2 |
+| Llama 3.2 1B | 17.5, 36.3 | 12.9, 26.0 |
+| LFM3 1.7B | 16.4, 41.9 | 9.6, 22.9 |
+| Aion 2.3B | 7.2, 18.7 | 5.9, 14.8 |
+| Llama 3.2 3B | 6.4, 14.4 | 4.7, 9.9 |
+
+The second round ran with macOS's media analysis daemon and another app taking about 1.6 cores between
+them (sampled just after) and 3.2 GB of swap in use, so it reads 20 to 40% low; as in section 9, treat the table as an unloaded
+machine. The decode cost tracks weight bytes per token plus the lm_head: Aion's 200,029-row lm_head is 50
+of the 317 ms of a single-thread decode step, and MatMulNBits is 98% of that step.
+
+### What each export needed
+
+- **Llama 3.2** ships the Qwen2.5 fault: an fp32 embedding (1,002 MB in the 1B, 1,503 MB in the 3B), tied
+  to an lm_head written as `Transpose(embedding) -> MatMul`. `tie8` turns it into one shared 8-bit tensor:
+  1.69 to 0.90 GiB, and 3.17 to 2.16 GiB for the 3B, which `tools/shard_external.py` then splits into three
+  files under the browser's fetch limit.
+- **Gemma 3** is already 4-bit throughout, but stores its tied embedding twice: once for the lookup
+  (`GatherBlockQuantized` over [V, K/2]) and once for the lm_head (`MatMulNBits` over [V, K/32, 16]). The bytes
+  are identical, so the lookup now reads the lm_head's copy in place, with the zero-point correction the
+  converter uses for Qwen3.5's tie (`gather_in_matmul_layout`): 40 MB saved on the 270M, 72 MB on the 1B. Its 262,144-entry vocabulary has a cost
+  the export does not avoid: there is no `num_logits_to_keep`, so a 440-token prefill also computes 440
+  rows of logits (461 MB of fp32 on the 270M).
+- **LFM3** is a hybrid: half its 24 layers are short convolutions carrying a `past_conv.N` state of
+  [6, 2048], and the attention layers alternate between full and a 256-token sliding window. The engine
+  needed nothing new for it: it treats any non-KV state input as fixed-size state, as for Qwen3.5. The
+  converter trims its rotary tables from 262,144 rows to 32,768 (168 MB) and unfolds its tied lm_head
+  Reshape (63 MB).
+- **Aion** exists as ONNX only in an onnxruntime-genai WebGPU build that computes in fp16: fp16 scales,
+  norms, rotary tables, KV cache and logits. The WASM kernel is fp32-only, so `fp32` widens every fp16
+  initializer (303 of them), Cast and type annotation, and leaves the 4-bit weights alone. Two smaller
+  surprises: its KV inputs leave the head size symbolic (`kv_cache_head_size`), which the engine and the
+  reference now take from `config.json`, and that `config.json` says `model_type: qwen3`, which is why the
+  engine recognises chat formats by their special tokens.
+
+### Chat formats, and checking them
+
+The engine feeds a conversation incrementally, so it cannot re-render a Jinja template each turn;
+`chatFormat()` in `src/engine.mjs` writes each family's format out by hand (ChatML for Qwen and LFM3,
+Llama 3's header blocks, Gemma's turns, Aion's control tokens). That is the part most likely to drift, so it
+is checked twice:
+
+- `bench/native_ref.py` renders the conversation with the model's own `chat_template` through jinja2 and
+  compares it with the hand-written text. All six matched on every turn compared.
+- `bench/check_ref.mjs` checks that `chatFormat()` reproduces the reference's prompt and turn-close chunks
+  token for token, which also covers the JavaScript tokenizer. All eight models with a multi-turn
+  reference match (Qwen2.5 1.5B's reference predates the format, and Coder 3B has none).
+
+Two details worth knowing. Llama's and Gemma's tokenizers prepend a BOS on every
+`encode()`, so prompts are now encoded without the tokenizer's special tokens and the format writes BOS
+itself. And LFM3, even with thinking off (`<think></think>` in the prompt), sometimes writes a draft answer,
+then `</think>`, then the answer again. Its template drops everything before `</think>` when it renders
+history; the engine keeps each turn exactly as generated, so the template check stops at that turn with a
+note, and `splitReply()` shows only the text after the stray tag.
+
+### The reference, and int8 activations
+
+Three exports (Llama 3.2, LFM3, Aion) set `accuracy_level=4` on every MatMulNBits. Native onnxruntime's CPU
+EP then quantizes activations to int8 inside each matmul; the WASM kernel never does. Most of the misses in
+the table are this, not the browser path. `bench/native_ref.py --exact` clears the attribute, so the
+reference computes in fp32 like the kernel:
+
+| Model | Reference: native, as exported | Reference: native, fp32 (`--exact`) |
+|---|---|---|
+| LFM3 1.7B | 133/135 | 107/107 |
+| Llama 3.2 1B | 91/93 | 90/91 (one near-tie, from `tie8`'s 8-bit embedding) |
+| Aion 2.3B | 72/84 against the fp16 original; 76/84 against the fp32 graph | 80/80 |
+
+(The counts differ because each reference generates its own continuation.) Aion is the case where it
+matters: its original computes in fp16, so no native run of it is like-for-like with an fp32 browser
+runtime. Its published reference is therefore native onnxruntime with fp32 math on the widened graph, and
+80/80 shows the browser runs that graph exactly. The fp16 original agrees on 72 of 84 tokens, with misses
+up to a logit margin of 0.83: that is the precision gap between fp16 and fp32 arithmetic, plus int8
+activations on the native side, rather than a fault, since the widening itself changes no weight.
+
+### KV trimming with per-layer RoPE
+
+Trimming re-rotates the retained keys (section 6b), which needs each layer's RoPE frequencies. Gemma 3
+uses base 10,000 on its sliding layers and 1,000,000 on its global ones, and Llama 3.x rescales the low
+frequencies (`rope_type: llama3`). `ropeTables()` now reads both from `config.json`.
+`bench/kv_trim.mjs --rotation` checks the result: prefill 91 tokens, trim to 4 + 24, and compare layer 0's
+keys with a fresh prefill of exactly those 28 tokens. Layer-0 keys depend only on token and position, so
+they must agree to rounding:
+
+| Model | Max relative error |
+|---|---|
+| Gemma 3 270M / 1B | 5.8e-7 / 1.2e-6 |
+| Llama 3.2 1B / 3B | 1.4e-6 / 1.2e-6 |
+| Qwen3 1.7B, Qwen2.5 1.5B | 1.0e-7, 9.6e-8 |
+| Gemma 3 270M with its sliding base deliberately set to 1,000,000 | 0.42 (FAIL) |
+
+Aion's full-attention layers use YaRN, which this re-rotation does not reproduce, so Aion refuses to trim
+(`trimBlocked` says why) along with the hybrids, Qwen3.5 and LFM3. Layer 0 covers only one RoPE base per
+model; the global layers use the same code with a different base.

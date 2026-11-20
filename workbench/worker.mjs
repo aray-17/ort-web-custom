@@ -151,7 +151,7 @@ async function chat({ text, maxNew = 512, decoding = 'recommended' }) {
   } catch (e) {
     if (e.code !== 'CONTEXT_FULL') throw e;
     return post('context-full', { msg: `The conversation is full (${eng.ctx} of ${eng.maxContext} tokens). ` +
-      (eng.canTrim ? 'Clear it, or load with autoTrim to drop older turns.' : 'This model keeps a running state that cannot be trimmed: clear the conversation to continue.') });
+      (eng.canTrim ? 'Clear it, or load with autoTrim to drop older turns.' : `This model's context cannot be trimmed (${eng.trimBlocked}): clear the conversation to continue.`) });
   }
   post('turn', { ...r, heap: heapMB(), kernelActive, decoding });
 }
@@ -187,7 +187,11 @@ async function speed({ maxNew = 128, runs = 2 }) {
   let best = null;
   for (let i = 0; i < runs; i++) {
     eng.reset();
-    const ids = Array.from(tok.encode(`<|im_start|>user\n${SPEED_PROMPT}<|im_end|>\n<|im_start|>assistant\n`).ids);
+    // Qwen keeps the bare ChatML prompt its published figures were measured with; every other family
+    // gets its own chat format, opening turn included (BOS, system header).
+    const ids = eng.family.startsWith('qwen')
+      ? Array.from(tok.encode(`<|im_start|>user\n${SPEED_PROMPT}<|im_end|>\n<|im_start|>assistant\n`).ids)
+      : eng.turnIds(SPEED_PROMPT, true);
     const g = await eng.generate(ids, maxNew, null, { sampling: GREEDY });
     const r = { promptTokens: ids.length, prefillTokPerS: ids.length / (g.prefillMs / 1000),
                 genTokens: g.tokens.length, decodeTokPerS: (g.tokens.length - 1) / (g.decodeMs / 1000) };

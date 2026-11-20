@@ -1,8 +1,9 @@
 # Copyright 2026 Aninda Ray (ORCID: 0009-0007-3029-8265)
 # SPDX-License-Identifier: Apache-2.0
-"""Convert onnx-community/Qwen2.5-1.5B-Instruct model_q4.onnx into a browser-sized model.
+"""Download a published ONNX export of a small language model and make it fit a browser.
 
-What it changes:
+The original target, and still the full rewrite (tie8), is onnx-community/Qwen2.5-1.5B-Instruct
+model_q4.onnx. What it changes:
   * The fp32 embedding (151936 x 1536, 933 MB) becomes one 8-bit block-quantized tensor (block 32).
   * The lm_head, which the export builds as Transpose(embedding) -> MatMul (ORT constant-folds it into
     a second 933 MB copy at session init), becomes MatMulNBits over that same 8-bit tensor.
@@ -14,20 +15,23 @@ Result: 1.79 GB -> 1.15 GB, 100% teacher-forced top-1 agreement with the origina
 
 Every supported model has a preset that downloads the export and converts it in one step:
 
-  python3 tools/convert.py --model qwen3.5-0.8b     # and qwen3-1.7b, qwen2.5-1.5b, qwen2.5-coder-3b
+  python3 tools/convert.py --model qwen3.5-0.8b     # or llama-3.2-1b, gemma-3-1b, lfm3-1.7b, aion-2.3b, ...
   python3 tools/convert.py --list                   # what each preset does
 
 Each export layout gets the treatment it needs (docs/FINDINGS.md section 9):
-  tie8        Qwen2.5 1.5B, Qwen3 1.7B: the full rewrite above.
+  tie8        Qwen2.5 1.5B, Qwen3 1.7B, Llama 3.2 1B and 3B: the full rewrite above.
   embed-only  Qwen2.5 Coder 3B: quantize the embedding; its lm_head is already its own 4-bit tensor.
-  keep        Qwen3.5 0.8B Text: already ties a 4-bit embedding/lm_head; only the rotary tables shrink.
+  keep        Qwen3.5 0.8B Text, Gemma 3, LFM3: already 4-bit throughout; only the rotary tables shrink
+              (and a separately stored copy of a tied embedding is shared, where the export has one).
+  fp32        Aion 2.3B: a WebGPU export that computes in fp16. Its 4-bit weights stay as they are; the
+              activations, scales and KV cache move to fp32, which the WASM CPU kernel needs.
 Anything over 1.9 GB of weights is then sharded (tools/shard_external.py), because a browser will not
 fetch a single file that large.
 
 Usage:  python tools/convert.py --model <preset>       or the manual form: [--src model_q4.onnx] [--out model]
 Needs:  pip install onnx numpy   (RAM peak ~2.5 GB)
 """
-import argparse, gc, json, os, shutil, sys, urllib.request
+import argparse, gc, json, os, shutil, sys, urllib.error, urllib.request
 import numpy as np
 import onnx
 from onnx import helper as h, numpy_helper as nh
@@ -46,7 +50,23 @@ PRESETS = {
                          cache="cache", out="model", mode="tie8"),
     "qwen2.5-coder-3b": dict(repo="onnx-community/Qwen2.5-Coder-3B-Instruct", files=["onnx/model_q4.onnx"],
                              cache="cache/coder3b", out="model-3b", mode="embed-only"),
+    "llama-3.2-1b": dict(repo="onnx-community/Llama-3.2-1B-Instruct-ONNX", files=["onnx/model_q4.onnx"],
+                         cache="cache/llama32-1b", out="model-llama-3.2-1b", mode="tie8"),
+    "llama-3.2-3b": dict(repo="onnx-community/Llama-3.2-3B-Instruct-ONNX", files=["onnx/model_q4.onnx"],
+                         cache="cache/llama32-3b", out="model-llama-3.2-3b", mode="tie8"),
+    "gemma-3-270m": dict(repo="onnx-community/gemma-3-270m-it-ONNX", files=["onnx/model_q4.onnx"],
+                         cache="cache/gemma3-270m", out="model-gemma-3-270m", mode="keep"),
+    "gemma-3-1b": dict(repo="onnx-community/gemma-3-1b-it-ONNX", files=["onnx/model_q4.onnx"],
+                       cache="cache/gemma3-1b", out="model-gemma-3-1b", mode="keep"),
+    "lfm3-1.7b": dict(repo="onnx-community/LFM3-1.7B-ONNX", files=["onnx/model_q4.onnx"],
+                      cache="cache/lfm3-1.7b", out="model-lfm3-1.7b", mode="keep"),
+    "aion-2.3b": dict(repo="microsoft/Aion-1.0-Instruct-2.3B-ONNX-WebGPU", files=["model.onnx"],
+                      cache="cache/aion-2.3b", out="model-aion-2.3b", mode="fp32"),
 }
+# Fetched next to each converted model. The chat template is optional (some repos keep it inside
+# tokenizer_config.json); bench/native_ref.py checks the engine's chat formats against it.
+MODEL_FILES = ("tokenizer.json", "tokenizer_config.json", "config.json")
+OPTIONAL_FILES = ("chat_template.jinja",)
 SHARD_OVER = 1_900_000_000   # bytes of external data above which a browser fetch fails (FINDINGS.md 6c)
 
 
@@ -61,12 +81,19 @@ def fetch_export(repo, files, cache):
     return [os.path.join(cache, os.path.basename(f)) for f in files]
 
 
-def fetch(url, dst):
+def fetch(url, dst, optional=False):
     if os.path.exists(dst):
         return
     print(f"downloading {url}")
     tmp = dst + ".part"
-    with urllib.request.urlopen(url) as r, open(tmp, "wb") as f:
+    try:
+        r = urllib.request.urlopen(url)
+    except urllib.error.HTTPError as e:
+        if optional and e.code == 404:
+            print("  (not in this repo)")
+            return
+        raise
+    with r, open(tmp, "wb") as f:
         total = int(r.headers.get("Content-Length", 0)); done = 0
         while chunk := r.read(1 << 22):
             f.write(chunk); done += len(chunk)
@@ -110,6 +137,10 @@ def main():
                     help="leave every weight as the export ships it, and only trim the rotary cos/sin tables "
                          "and rewrite to model.onnx + model.onnx_data + model.json. For exports that already "
                          "tie a quantized embedding to the lm_head, e.g. onnx-community/Qwen3.5-0.8B-Text-ONNX.")
+    ap.add_argument("--fp32", action="store_true",
+                    help="as --keep-weights, and also move an fp16-activation export (a WebGPU q4f16 build) to "
+                         "fp32 activations, scales and KV cache, leaving the 4-bit weights untouched. The WASM "
+                         "CPU kernel is fp32-only.")
     ap.add_argument("--max-positions", type=int, default=32768,
                     help="rows to keep in cos_cache/sin_cache (GroupQueryAttention's rotary tables). Qwen3.5 "
                          "ships 262,144 rows, 64 MB of fp32 that a browser context never reaches. 0 keeps all.")
@@ -132,11 +163,13 @@ def main():
     os.makedirs(os.path.dirname(a.src) or ".", exist_ok=True); os.makedirs(a.out, exist_ok=True)
     fetch(f"{HF}/onnx/{src_name}", a.src)
     hf = f"https://huggingface.co/{a.hf_repo}/resolve/main"
-    for f in ("tokenizer.json", "tokenizer_config.json", "config.json"):
+    for f in MODEL_FILES:
         fetch(f"{hf}/{f}", os.path.join(a.out, f))
+    for f in OPTIONAL_FILES:
+        fetch(f"{hf}/{f}", os.path.join(a.out, f), optional=True)
 
     m = onnx.load(a.src); g = m.graph
-    if a.keep_weights:
+    if a.keep_weights or a.fp32:
         return keep_weights(m, a)
     emb = next(i for i in g.initializer if i.name == "model.embed_tokens.weight")
     V, K = emb.dims
@@ -197,11 +230,12 @@ def trim_rotary(g, max_positions):
     """Cut GroupQueryAttention's cos_cache/sin_cache to max_positions rows. Returns bytes saved.
 
     GQA indexes these tables by absolute position, so the only constraint is that no position reaches the
-    end: the engine's maxContext (4,096 by default) has to stay below max_positions.
+    end: the engine's maxContext (4,096 by default) has to stay below max_positions. Models with sliding
+    and global attention layers (Gemma 3, LFM3) carry a pair per kind (cos_cache_local, cos_cache_global).
     """
     saved = 0
     for init in g.initializer:
-        if init.name in ("cos_cache", "sin_cache") and max_positions and init.dims[0] > max_positions:
+        if init.name.startswith(("cos_cache", "sin_cache")) and max_positions and init.dims[0] > max_positions:
             arr = nh.to_array(init)
             saved += arr.nbytes
             new = nh.from_array(np.ascontiguousarray(arr[:max_positions]), init.name)
@@ -276,8 +310,87 @@ def unfold_tied_reshape(g):
     return q3.ByteSize() - extra
 
 
+def widen_fp16(m):
+    """Move an fp16-activation graph to fp32, leaving quantized weights as they are. Returns the number of
+    initializers widened.
+
+    WebGPU exports (onnxruntime-genai's q4f16, e.g. Aion's) compute in fp16 end to end: fp16 scales on
+    every MatMulNBits, fp16 norms and rotary tables, an fp16 KV cache and fp16 logits. On the WASM CPU
+    path that misses the custom kernel, which is fp32-only, and fp16 arithmetic on a CPU is emulated
+    anyway. Every fp16 initializer widens, Cast(to=fp16) becomes Cast(to=fp32), and every fp16 type
+    annotation, Constant and ConstantOfShape follows. The 4-bit weights are untouched, so the model grows
+    only by its scales (about 1/16 of the weight bytes).
+    """
+    F16, F32 = onnx.TensorProto.FLOAT16, onnx.TensorProto.FLOAT
+    g, n = m.graph, 0
+    for i, init in enumerate(list(g.initializer)):
+        if init.data_type == F16:
+            g.initializer[i].CopyFrom(nh.from_array(nh.to_array(init).astype(np.float32), init.name)); n += 1
+
+    def walk(graph):
+        for vi in list(graph.input) + list(graph.output) + list(graph.value_info):
+            if vi.type.tensor_type.elem_type == F16:
+                vi.type.tensor_type.elem_type = F32
+        for node in graph.node:
+            for att in node.attribute:
+                if att.name in ("to", "dtype") and att.type == onnx.AttributeProto.INT and att.i == F16:
+                    att.i = F32
+                if att.type == onnx.AttributeProto.TENSOR and att.t.data_type == F16:
+                    att.t.CopyFrom(nh.from_array(nh.to_array(att.t).astype(np.float32), att.t.name))
+                if att.type == onnx.AttributeProto.GRAPH:
+                    walk(att.g)
+                for sub in att.graphs:
+                    walk(sub)
+    walk(g)
+    return n
+
+
+def share_tied_copy(g):
+    """Some exports of tied-embedding models (Gemma 3) store the 4-bit embedding twice: once for the
+    lookup (GatherBlockQuantized over [V, K/2]) and once for the lm_head (MatMulNBits over
+    [V, K/block, block/2]). When the two hold the same bytes, keep the lm_head's copy and have the lookup
+    read it in place, as gather_in_matmul_layout does for the Qwen3.5 tie. Returns bytes saved."""
+    inits = {i.name: i for i in g.initializer}
+    gq = next((n for n in g.node if n.op_type == "GatherBlockQuantized" and n.input[0] in inits), None)
+    if gq is None:
+        return 0
+    E = inits[gq.input[0]]
+    for lm in (n for n in g.node if n.op_type == "MatMulNBits" and n.input[1] in inits):
+        B = inits[lm.input[1]]
+        if B.dims[0] != E.dims[0] or B.data_type != E.data_type:
+            continue
+        b, e = nh.to_array(B), nh.to_array(E)
+        if b.size != e.size or not np.array_equal(b.reshape(-1), e.reshape(-1)):
+            continue
+        same = lambda i, j: (len(gq.input) > i and len(lm.input) > j and gq.input[i] in inits and lm.input[j] in inits
+                             and np.array_equal(nh.to_array(inits[gq.input[i]]).reshape(-1), nh.to_array(inits[lm.input[j]]).reshape(-1)))
+        if not same(2, 2) or (len(gq.input) > 3) != (len(lm.input) > 3) or (len(gq.input) > 3 and not same(3, 3)):
+            continue
+        attrs = {x.name: x.i for x in gq.attribute}
+        nodes, extra = gather_in_matmul_layout(g, lm.input[1], lm.input[2], lm.input[3] if len(lm.input) > 3 else "",
+                                               gq.input[1], gq.output[0], "/model/embed_tokens",
+                                               bits=attrs.get("bits", 4), block=attrs.get("block_size", 32))
+        k = list(g.node).index(gq)
+        g.node.remove(gq)
+        for j, node in enumerate(nodes):
+            g.node.insert(k + j, node)
+        users = {x for n in g.node for x in n.input}
+        freed = 0
+        for name in gq.input[2:] + gq.input[:1]:
+            if name in inits and name not in users:
+                freed += len(inits[name].raw_data) or nh.to_array(inits[name]).nbytes
+                g.initializer.remove(inits[name])
+        return freed - extra
+    return 0
+
+
 def keep_weights(m, a):
     g = m.graph
+    if getattr(a, "fp32", False):
+        print(f"fp16 activations moved to fp32 ({widen_fp16(m)} initializers widened)")
+    shared = share_tied_copy(g)
+    if shared:
+        print(f"the embedding lookup reads the lm_head's copy of the tied weights ({shared / 2**20:.0f} MB saved)")
     untied = unfold_tied_reshape(g)
     if untied:
         print(f"lm_head reads the embedding in place instead of through a folded Reshape ({untied / 2**20:.0f} MB saved)")
@@ -292,12 +405,14 @@ def convert_preset(a):
     a.out = a.out or p["out"]; a.hf_repo = p["repo"]
     os.makedirs(a.out, exist_ok=True)
     srcs = fetch_export(p["repo"], p["files"], p["cache"])
-    for f in ("tokenizer.json", "tokenizer_config.json", "config.json"):
+    for f in MODEL_FILES:
         fetch(f"https://huggingface.co/{p['repo']}/resolve/main/{f}", os.path.join(a.out, f))
+    for f in OPTIONAL_FILES:
+        fetch(f"https://huggingface.co/{p['repo']}/resolve/main/{f}", os.path.join(a.out, f), optional=True)
     # Each preset is one of the manual form's code paths.
     argv = [sys.argv[0], "--src", srcs[0], "--out", a.out, "--hf-repo", p["repo"],
             "--max-positions", str(a.max_positions)]
-    argv += {"tie8": [], "embed-only": ["--embed-only"], "keep": ["--keep-weights"]}[p["mode"]]
+    argv += {"tie8": [], "embed-only": ["--embed-only"], "keep": ["--keep-weights"], "fp32": ["--fp32"]}[p["mode"]]
     sys.argv = argv; main()
     shard_if_large(a.out)
 

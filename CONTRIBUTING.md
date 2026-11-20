@@ -14,7 +14,8 @@ Every change has to keep these passing. They are cheap; run the ones your change
 | Change touches | Run | Passes when |
 |---|---|---|
 | `src/engine.mjs` sampling | `node bench/sampler_test.mjs` | prints `sampler ok` |
-| engine, converter, a model | `THREADS=6 node bench/check_ref.mjs model-qwen3.5-0.8b refs/qwen3.5-0.8b.json` | `PASS`: top-1 agreement with native onnxruntime >= 0.95 overall and >= 0.8 in every later turn |
+| engine, converter, a model | `THREADS=6 node bench/check_ref.mjs model-qwen3.5-0.8b refs/qwen3.5-0.8b.json` | `PASS`: the chat format reproduces the reference's prompts, and top-1 agreement with native onnxruntime is >= 0.95 overall and >= 0.8 in every later turn |
+| KV trimming, RoPE | `node bench/kv_trim.mjs <model> --rotation` | `ok`: re-rotated layer-0 keys match a fresh prefill, or `n/a` with the reason the model cannot be trimmed |
 | the kernel (`custom/`) | `python3 bench/make_tiny_nbits.py && node bench/kernel_active.mjs --expect-active`, then the check_ref line | `ACTIVE`, then `PASS` |
 | the workbench | `python3 bench/check_ref_browser.py <model> <ref> --ep wasm` and a manual chat | `PASS`, and the heap ribbon stays flat |
 | long conversations | `python3 bench/reliability.py --ep wasm --turns 16 --reset-each-turn` | no sustained heap growth |
@@ -27,6 +28,18 @@ reference first:
 ```sh
 python3 bench/native_ref.py --src cache/<model>/model_q4.onnx --tok model-<name> --out refs/<name>.json
 ```
+
+Adding a model, in order:
+
+1. A preset in `tools/convert.py` (repo, files, cache, out, mode). Inspect the export first: an fp32
+   embedding means `tie8` or `embed-only`, fp16 activations mean `fp32`, anything already 4-bit is `keep`.
+2. If the tokenizer's special tokens are a new family, a branch in `chatFormat()` (`src/engine.mjs`) and the
+   same one in `chat_format()` (`bench/native_ref.py`), written from the model's `chat_template`.
+3. `bench/native_ref.py`. With `pip install jinja2` it renders the model's own template and stops if the
+   hand-written format differs. Add `--exact` if the export's MatMulNBits carry `accuracy_level=4` and the
+   comparison is noisy (FINDINGS.md section 10).
+4. `bench/check_ref.mjs`, `bench/kv_trim.mjs --rotation`, then `bench/check_ref_browser.py --speed`.
+5. A workbench entry and a README row, with the measured numbers.
 
 The CI workflow `reference` runs the sampler checks and the Qwen3.5 0.8B agreement check on every change
 to the engine, converter, references or runtimes; `kernel` runs the standalone kernel test and checks

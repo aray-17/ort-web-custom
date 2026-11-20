@@ -1,7 +1,8 @@
 # ort-web-custom
 
-Run Qwen language models entirely in the browser on [onnxruntime-web](https://www.npmjs.com/package/onnxruntime-web)
-1.30.0, on the CPU through WebAssembly, at usable speed. Nothing leaves the device.
+Run small language models entirely in the browser on [onnxruntime-web](https://www.npmjs.com/package/onnxruntime-web)
+1.30.0, on the CPU through WebAssembly, at usable speed: Qwen 2.5, 3 and 3.5, Llama 3.2, Gemma 3, LFM3 and
+Aion, ten models from five families. Nothing leaves the device.
 
 > **Status: research prototype, published as a reference.** It works and every number below is measured,
 > but it is not actively developed here and pull requests are not being merged. Issues are welcome.
@@ -21,11 +22,13 @@ What is here:
   to the v1.30.0 source, which is included as a submodule because upstream's GitHub repository is offline.
 - **A converter** (`tools/convert.py --model ...`) that fixes packaging faults in the published exports
   that keep them from fitting a browser.
-- **A small decode engine** (`src/engine.mjs`): cache carried across turns, Qwen3.5's hybrid linear
-  attention, KV trimming with RoPE re-rotation, sampling with the model cards' settings, a thinking mode.
+- **A small decode engine** (`src/engine.mjs`): cache carried across turns, hybrid models (Qwen3.5's linear
+  attention, LFM3's convolutions), the chat formats of five model families, KV trimming with per-layer RoPE
+  re-rotation, sampling with the model cards' settings, a thinking mode.
 - **A workbench**, a local web app to load a converted model and chat, with the WASM heap plotted per token.
 - **Correctness gates**: every model is checked token by token against native onnxruntime before it is
-  listed, and long conversations are checked for heap growth.
+  listed, its chat format is checked against the model's own template, and long conversations are checked
+  for heap growth.
 
 ## Results
 
@@ -35,23 +38,33 @@ What is here:
 | Qwen3 1.7B | 1.20 GiB | WASM | 12.0 tok/s | 33 tok/s | 83/84 (one near-tie) |
 | Qwen2.5 1.5B Instruct | 1.07 GiB | WASM / WebGPU | 18.6 / 25.5 tok/s | 48 tok/s | 32/32 vs an exact fp32 reference |
 | Qwen2.5 Coder 3B Instruct | 2.14 GB | WASM / WebGPU | 11.4 / 22.5 tok/s | | |
+| **Gemma 3 270M** | 0.26 GiB | WASM | 52.5 tok/s | 155 tok/s | 85/85 |
+| Gemma 3 1B | 0.73 GiB | WASM | 23.8 tok/s | 59 tok/s | 84/84 |
+| Llama 3.2 1B Instruct | 0.90 GiB | WASM | 17.5 tok/s | 36 tok/s | 91/93 |
+| LFM3 1.7B | 1.11 GiB | WASM | 16.4 tok/s | 42 tok/s | 133/135 |
+| Aion 1.0 Instruct 2.3B | 1.34 GiB | WASM | 7.2 tok/s | 19 tok/s | 80/80 ‡ |
+| Llama 3.2 3B Instruct | 2.16 GiB | WASM | 6.4 tok/s | 14 tok/s | 97/97 |
 | Qwen3.5 2B † | 1.24 GiB | WASM | 12.8 tok/s | 42 tok/s | 88/88 |
 | Qwen3.5 4B † | 2.66 GiB | WASM | 4.2 tok/s | 10.6 tok/s | 94/94 |
 | Qwen3.5 9B † | 5.41 GiB | WASM, 64-bit heap | 2.2 tok/s | 5.1 tok/s | 99/99 |
 
 † Measured on the same kernel and engine, using conversion passes and a 64-bit (memory64) runtime that are
 not published in this repository. See "What is not in this repository" below.
+‡ Against native onnxruntime computing in fp32. Aion's only ONNX export computes in fp16, which the
+converter widens to fp32 for the CPU kernel; against the fp16 original it agrees on 72 of 84 tokens, a
+precision gap rather than an error (FINDINGS.md section 10).
 
 Measured on an Apple M1 Pro (8 cores, 16 GB) in Chromium 153, 6 threads, greedy decoding. Decode is
-measured over 128 tokens after a 440-token prompt, and prefill over that prompt (`bench/check_ref_browser.py
---speed`). Each figure is the best of two or more isolated runs; FINDINGS.md section 9 lists every run. The
+measured over up to 128 tokens after a 440-token prompt, and prefill over that prompt (`bench/check_ref_browser.py
+--speed`); the non-Qwen models wrap the same prompt in their own chat format and stop after 66 to 121
+tokens. Each figure is the best of two or more isolated runs; FINDINGS.md sections 9 and 10 list every run. The
 Coder 3B row and the WebGPU figures are older measurements made in Node and on WebGPU, at short context.
 Agreement is top-1 over every token of a 4-turn conversation recorded from native onnxruntime on the
 original export (`bench/native_ref.py`). The fourth turn asks for two facts planted in the first, so a
 broken cache shows up as a collapsed turn rather than one wrong token.
 
 The same converted files also run on **WebGPU** with the same agreement: Qwen3.5 0.8B at 34.6 tok/s and
-Qwen3 1.7B at 29.1 tok/s. The CPU path is this project's focus because it runs everywhere, including
+Qwen3 1.7B at 29.1 tok/s. The Llama, Gemma, LFM3 and Aion conversions have been measured on the CPU path only. The CPU path is this project's focus because it runs everywhere, including
 machines whose GPU or browser lacks WebGPU.
 
 ## Quick start
@@ -68,7 +81,7 @@ load. `python3 tools/convert.py --list` shows every preset. Models you have not 
 out in the workbench.
 
 The workbench runs the prebuilt runtime in `vendor/` directly, so there is no build or install step. It
-offers the model card's sampling settings or greedy decoding, a thinking mode for Qwen3 and Qwen3.5,
+offers the model card's sampling settings or greedy decoding, a thinking mode for Qwen3, Qwen3.5 and LFM3,
 **Verify output** (checks the first turn against the native reference), and a heap ribbon that should stay
 flat across turns.
 
@@ -102,13 +115,18 @@ Two things to get right:
 - **The kernel** is spliced into onnxruntime's `MatMulNBits` at the point where the WASM build would
   otherwise dequantize every weight to fp32. Native onnxruntime never reaches that path, because MLAS has a
   quantized GEMM for every CPU family except WebAssembly. FINDINGS.md section 5.
-- **The converter** fixes packaging problems in the published exports: Qwen2.5's fp32 embedding, which
-  onnxruntime also constant-folds into a second copy, becomes one shared 8-bit tensor for the embedding
-  and the lm_head. FINDINGS.md sections 1-2.
-- **Qwen3.5 is a hybrid.** Three of every four layers are Gated DeltaNet linear attention, carrying a
-  fixed-size state instead of a growing KV cache. The engine reads that layout from the session. The same
-  fixed state is why a Qwen3.5 conversation cannot be trimmed, only cleared, while the attention-only
-  models support `trimKV()` with RoPE re-rotation (FINDINGS.md 6b).
+- **The converter** fixes packaging problems in the published exports. Qwen2.5's, Qwen3's and Llama 3.2's
+  fp32 embedding, which onnxruntime also constant-folds into a second copy, becomes one shared 8-bit tensor
+  for the embedding and the lm_head (Llama 3.2 3B: 3.17 to 2.16 GiB). Gemma 3's twice-stored tied
+  embedding is stored once, and Aion's fp16 graph moves to fp32. FINDINGS.md sections 1-2 and 10.
+- **Qwen3.5 and LFM3 are hybrids.** Many of their layers carry a fixed-size state instead of a growing KV
+  cache: Gated DeltaNet linear attention in three of every four Qwen3.5 layers, short convolutions in half
+  of LFM3's. The engine reads that layout from the session. The same fixed state is why a hybrid
+  conversation cannot be trimmed, only cleared, while the attention-only models support `trimKV()` with
+  RoPE re-rotation (FINDINGS.md 6b, 10).
+- **Each family has its own chat format.** The engine recognises it from the tokenizer's special tokens.
+  `bench/native_ref.py` renders each model's own chat template to check the format, and `bench/check_ref.mjs`
+  checks the engine produces the reference's prompts token for token (FINDINGS.md section 10).
 
 ## Rebuilding the runtime
 
@@ -130,8 +148,7 @@ Some of the work behind the results above is kept out of this repository:
 - an MLAS-dispatch variant of the kernel (measured slower; FINDINGS.md 5b);
 - later work on decode speed at long context.
 
-The results are reported here as measured. Everything needed to reproduce the published rows (Qwen3.5 0.8B,
-Qwen3 1.7B, Qwen2.5 1.5B and Coder 3B) is included.
+The results are reported here as measured. Everything needed to reproduce every other row is included.
 
 ## Documentation
 
@@ -166,8 +183,10 @@ Apache 2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE). To cite this work, use 
 (GitHub shows it as "Cite this repository"). The prebuilt runtime in `vendor/` is compiled
 onnxruntime with this project's kernel added. onnxruntime is MIT licensed by Microsoft, and that licence
 still applies to it. Its licence and third-party notices are in `vendor/` and travel with
-`tools/package.sh` bundles. This project is not affiliated with Microsoft or Alibaba Cloud.
+`tools/package.sh` bundles. This project is not affiliated with Microsoft, Alibaba Cloud, Google, Meta or Liquid AI.
 
-No model weights are included; the converter downloads them from Hugging Face. Qwen3.5, Qwen3 and
-Qwen2.5 1.5B are Apache 2.0. **Qwen2.5 Coder 3B is under Qwen's own licence**, which is not Apache;
-read it before using that model.
+No model weights are included; the converter downloads them from Hugging Face, and each model keeps its
+own licence. Qwen3.5, Qwen3 and Qwen2.5 1.5B are Apache 2.0, and Aion is MIT. The rest are not open source
+licences, so read them before using those models: **Qwen2.5 Coder 3B** is under Qwen's own licence,
+**Gemma 3** under Google's Gemma Terms of Use, **Llama 3.2** under the Llama 3.2 Community License and its
+Acceptable Use Policy, and **LFM3** under Liquid AI's LFM Open License v1.0.

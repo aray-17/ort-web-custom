@@ -5,6 +5,27 @@
 // The engine must be created with keepLogits: true, so a miss can report its logit margin: a converted
 // model that requantizes the embedding/lm_head (Qwen2.5, Qwen3) is expected to flip near-ties, not tokens
 // it was sure about.
+/**
+ * Does the engine's own chat format produce the reference's prompts? Teacher forcing replays the
+ * reference's token stream, so agreement alone says nothing about what chatTurn would feed the model.
+ * This compares, turn by turn, engine.turnIds() with each prompt chunk and engine.closeIds() with each
+ * turn close. Returns a list of mismatches (empty when the formats agree); no model run is needed.
+ */
+export function checkPrompts(eng, ref, decode) {
+  const bad = [];
+  let p = 0, c = 0;
+  const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+  ref.turns.forEach((t, k) => {
+    const want = ref.tokens.slice(p, p + ref.chunks[c]), got = eng.turnIds(t.user, k === 0);
+    if (!same(want, got)) bad.push(`turn ${k + 1} prompt: engine ${JSON.stringify(decode(got))} vs reference ${JSON.stringify(decode(want))}`);
+    for (let i = 0; i < t.generated.length; i++) p += ref.chunks[c++];   // the prompt, then one call per token but the last
+    const close = ref.tokens.slice(p, p + ref.chunks[c]), gotClose = eng.closeIds(t.generated[t.generated.length - 1]);
+    if (!same(close, gotClose)) bad.push(`turn ${k + 1} close: engine ${JSON.stringify(decode(gotClose))} vs reference ${JSON.stringify(decode(close))}`);
+    p += ref.chunks[c++];
+  });
+  return bad;
+}
+
 export async function scoreReference(eng, ref, decode, { minAgree = 0.95, turnMin = 0.8 } = {}) {
   eng.reset();
   const scored = new Set(ref.scored);

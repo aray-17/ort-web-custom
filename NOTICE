@@ -18,9 +18,10 @@ licensed under the MIT License:
     mirror of the ONNX Runtime v1.30.0 source. It is not part of this
     repository's contents and keeps its own MIT licence.
 
-"ONNX Runtime" is a trademark of Microsoft Corporation. This project is not
-affiliated with or endorsed by Microsoft. "Qwen" is a trademark of Alibaba
-Cloud; the same applies.
+"ONNX Runtime" and "Aion" are trademarks of Microsoft Corporation, "Qwen" of
+Alibaba Cloud, "Gemma" of Google LLC, "Llama" of Meta Platforms, Inc., and
+"LFM" of Liquid AI, Inc. This project is not affiliated with or endorsed by
+any of them.
 
-No model weights are included. The Qwen models this project converts are
-distributed by Alibaba Cloud under their own licences.
+No model weights are included. The models this project converts are
+downloaded from their publishers and remain under their own licences.
