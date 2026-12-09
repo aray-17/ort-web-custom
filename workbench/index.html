@@ -263,10 +263,11 @@ function renderRuns() {
   let html = '<table class="runs"><thead><tr><th>Model</th><th>Runtime</th><th>Prefill</th><th>Decode</th>' +
              '<th>Heap</th><th>vs stock</th><th>Published</th></tr></thead><tbody>';
   for (const [model, rs] of Object.entries(byModel)) {
-    const stock = rs.find(r => r.kernel === 'stock' && r.ep === 'wasm');
+    const stock = rs.find(r => r.kernel === 'stock' && r.ep === 'wasm' && !r.bogus);
     rs.sort((a, b) => (a.ep + a.kernel).localeCompare(b.ep + b.kernel));
     for (const r of rs) {
-      const label = r.ep === 'webgpu' ? 'WebGPU' : r.kernel === 'stock' ? 'WASM, stock' : 'WASM, custom';
+      const label = (r.ep === 'webgpu' ? 'WebGPU' : r.kernel === 'stock' ? 'WASM, stock' : 'WASM, custom')
+        + (r.bogus ? ' <em>(not really stock: install.sh ran)</em>' : '');
       // Only the custom row earns a ratio, and only when a stock row for the same model exists.
       const ratio = (stock && r !== stock && r.ep === 'wasm' && stock.decode > 0)
         ? `<strong>${(r.decode / stock.decode).toFixed(1)}x</strong>` : '--';
@@ -319,14 +320,22 @@ worker.onmessage = ({ data: m }) => {
     const stock = $('ep').value === 'wasm' && $('kernel').value === 'stock';
     $('f-speed').textContent = `${m.decodeTokPerS.toFixed(2)} tok/s`;
     $('f-prefill').textContent = `${m.prefillTokPerS.toFixed(1)} tok/s (${m.promptTokens} tokens)`;
+    // custom/install.sh may have copied the custom artifact over node_modules, in which case "stock"
+    // silently runs the custom kernel and the comparison is meaningless. The kernel log line tells us.
+    const bogus = stock && m.kernelActive;
     recordRun({ model: window.modelName ?? 'unknown', ep: $('ep').value, kernel: stock ? 'stock' : 'custom',
                 prefill: m.prefillTokPerS, decode: m.decodeTokPerS, heap: m.heap,
-                kernelActive: m.kernelActive, threads: m.threads,
+                kernelActive: m.kernelActive, threads: m.threads, bogus,
                 published: o?.dataset.decode ? Number(o.dataset.decode) : null });
     add('bot', `Measured: prefill ${m.prefillTokPerS.toFixed(1)} tok/s over ${m.promptTokens} tokens, ` +
                `decode ${m.decodeTokPerS.toFixed(2)} tok/s over ${m.genTokens} tokens, ` +
                `${m.threads} threads, heap ${m.heap} MB, custom kernel ${m.kernelActive ? 'active' : 'NOT active'}.`);
-    status('Measurement complete.');
+    if (bogus) {
+      add('bot', 'This run was labelled "stock" but the custom kernel reported itself active, so ' +
+                 'node_modules holds the custom artifact: custom/install.sh has been run here. The row is ' +
+                 'marked and must not be used as a baseline. Run `custom/install.sh restore` and reload.');
+      status('Measured, but "stock" actually ran the custom kernel. See the note below.', true);
+    } else status('Measurement complete.');
   }
   if (m.type === 'loaded') {
     window.loaded = true;

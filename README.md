@@ -108,6 +108,42 @@ teacher-forces three passages through both. Qwen2.5 1.5B against Coder 3B: mean 
 [FINDINGS 6d](docs/FINDINGS.md#6d-quality-qwen25-15b-against-qwen25-coder-3b) keeps the caveats, including that the 3B has *lower* top-1 on prose despite the
 better cross-entropy, which matters if you decode greedily.
 
+### Does the kernel change the answers?
+
+No, and this is the measurement that makes the speed numbers worth anything: a kernel that changes the
+answers is not a faster kernel, it is a different model. Three pieces of evidence, in increasing strictness.
+
+**It reproduces native onnxruntime token for token when generating.** `bench/check_ref.mjs` teacher-forces
+a four-turn conversation recorded from native onnxruntime and scores top-1 agreement at every generated
+position: 114/114 on Qwen3.5 0.8B, 97/97 on Llama 3.2 3B, 85/85 on Gemma 3 270M, 84/84 on Gemma 3 1B. A
+kernel with a systematic numerical bias cannot match 114 consecutive argmaxes over a 150,000-token
+vocabulary.
+
+**It reproduces the stock runtime exactly.** `bench/evals_check.mjs` replays scored benchmark prompts
+through the WASM runtime. Run on the same slice through the custom kernel and through unmodified
+onnxruntime-web, the two return *identical* answers: the same 12 of 20 agreeing with native, the same eight
+items differing, the same letters chosen. Whatever the browser does differently from native Python, the
+custom kernel does not add to it.
+
+**Where the browser and native Python do differ, it tracks the model's confidence, not the kernel.**
+On a 40-item-per-task slice of Gemma 3 1B, 75 of 100 answers match native:
+
+| Task | Agreement with native | Model's accuracy on that task |
+|---|---|---|
+| GSM8K (generated) | **10/10** | 42.0 |
+| SQuAD (generated) | **10/10** | 50.5 EM |
+| ARC-Challenge (multiple choice) | 32/40 | 41.2 |
+| MMLU (multiple choice) | 23/40 | 36.1 |
+
+The ordering is the explanation. Generated answers agree perfectly, because the next token usually wins by
+a wide margin and no plausible numerical difference flips it. Multiple choice on a model close to the 25%
+chance floor is the opposite: the four option logits are nearly tied, so a difference in the last decimal
+decides the letter. MMLU, where this model is weakest, disagrees most. Native Python quantizes activations
+to int8 on the CPU EP where the WASM path keeps fp32, and on a coin-flip that is enough.
+
+So the honest claim is that quality is held **intact, not improved**: the kernel is numerically faithful to
+stock, and the browser-against-native gap is a property of the two runtimes that exists with or without it.
+
 ### Comparative evaluation
 
 Two instruments, because they answer different questions and sometimes disagree.
@@ -288,6 +324,12 @@ same-origin` and `Cross-Origin-Embedder-Policy: require-corp`. `serve.py` sends 
    table now has both rows and the ratio between them. Stock is measured over 8 tokens rather than 128
    because at roughly 0.2 tok/s the longer run takes about ten minutes.
 
+   One trap: "stock" means the artifact in `node_modules`, and `custom/install.sh` copies the custom one
+   over it. If you have ever run that script, stock is not stock. `custom/install.sh status` says which is
+   installed and `custom/install.sh restore` puts the npm originals back. The workbench also catches this
+   by itself: if a run labelled stock reports the custom kernel as active, the row is marked and excluded
+   from the ratio.
+
 Step 6 is the one worth doing. Everything else in this repository is an argument that the kernel matters;
 step 6 is the demonstration, on your own hardware.
 
@@ -360,6 +402,7 @@ The results are reported here as measured. Everything needed to reproduce every 
 
 | | |
 |---|---|
+| [docs/EVALS.md](docs/EVALS.md) | benchmark accuracy of every scored model, and what it costs in the browser |
 | [docs/FINDINGS.md](docs/FINDINGS.md) | every measurement, with method: what failed, why, and what fixed it |
 | [docs/INTEGRATE.md](docs/INTEGRATE.md) | using the engine and runtime in another app |
 | [docs/CUSTOM_BUILD.md](docs/CUSTOM_BUILD.md) | the onnxruntime build, step by step |
