@@ -1,8 +1,13 @@
 # ort-web-custom
 
 Run small language models entirely in the browser on [onnxruntime-web](https://www.npmjs.com/package/onnxruntime-web)
-1.30.0, on the CPU through WebAssembly, at usable speed: Qwen 2.5, 3 and 3.5, Llama 3.2, Gemma 3, LFM3 and
-Aion, ten models from five families. Nothing leaves the device.
+1.30.0, on the CPU through WebAssembly, at usable speed. Nothing leaves the device.
+
+The work is the runtime, not any one model: a quantized matrix kernel that WebAssembly was missing, plus
+the conversion and decode glue each architecture needs. Ten models from five families run on it today
+&mdash; Aion, Gemma 3, LFM3, Llama 3.2 and Qwen 2.5/3/3.5 &mdash; and the list is open-ended rather than a
+recommendation. Which model suits a given device is a separate question from whether the runtime can carry
+it.
 
 > **Status: research prototype, published as a reference.** It works and every number below is measured,
 > but it is not actively developed here and pull requests are not being merged. Issues are welcome.
@@ -36,11 +41,11 @@ What is here:
 
 | Model | Weights | Runtime | Decode | Prefill | Agreement with native ORT |
 |---|---|---|---|---|---|
-| **Qwen3.5 0.8B** | 0.52 GiB | WASM | 27.0 tok/s | 107 tok/s | 114/114 |
+| Qwen3.5 0.8B | 0.52 GiB | WASM | 27.0 tok/s | 107 tok/s | 114/114 |
 | Qwen3 1.7B | 1.20 GiB | WASM | 12.0 tok/s | 33 tok/s | 83/84 (one near-tie) |
 | Qwen2.5 1.5B Instruct | 1.07 GiB | WASM / WebGPU | 18.6 / 25.5 tok/s | 48 tok/s | 32/32 vs an exact fp32 reference |
 | Qwen2.5 Coder 3B Instruct | 2.14 GB | WASM / WebGPU | 11.4 / 22.5 tok/s | | |
-| **Gemma 3 270M** | 0.26 GiB | WASM | 52.5 tok/s | 155 tok/s | 85/85 |
+| Gemma 3 270M | 0.26 GiB | WASM | 52.5 tok/s | 155 tok/s | 85/85 |
 | Gemma 3 1B | 0.73 GiB | WASM | 23.8 tok/s | 59 tok/s | 84/84 |
 | Llama 3.2 1B Instruct | 0.90 GiB | WASM | 17.5 tok/s | 36 tok/s | 91/93 |
 | LFM3 1.7B | 1.11 GiB | WASM | 16.4 tok/s | 42 tok/s | 133/135 |
@@ -197,9 +202,10 @@ Reproduce with `THREADS=6 WASM_DIR=vendor/ort-custom node bench/eval_models.mjs 
 
 What the table says, and what it does not:
 
-- **Quality varies by about 1.8x across these models; speed varies by about 8x.** Qwen3.5 0.8B is within
-  0.001 bpb of Qwen2.5 1.5B at half the weights and 45% more speed, and Gemma 3 270M is the fastest by a
-  wide margin and also the weakest by a wide margin. The trade-off, not the ranking, is the useful part.
+- **Quality varies by about 1.8x across these models; speed varies by about 8x.** Gemma 3 270M is the
+  fastest by a wide margin and also the weakest by a wide margin, while the models in the middle are
+  separated by less than their speed difference would suggest. The trade-off, not the ranking, is the
+  useful part, and the right pick depends on the device and the task rather than on this table.
 - **The spread across passages is larger than the spread across models.** LFM3 is the best model here on
   prose and the second worst on technical. A single mean hides that, which is why the per-passage columns
   are kept.

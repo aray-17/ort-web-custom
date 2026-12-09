@@ -11,7 +11,7 @@ license: Apache-2.0
 version: "0.1.0"
 abstract: >-
   A WASM SIMD MatMulNBits kernel for onnxruntime-web 1.30, a decode engine, a model converter and
-  correctness gates that run small language models (Qwen, Llama 3.2, Gemma 3, LFM3, Aion) on the CPU in
+  correctness gates that run small language models (Aion, Gemma 3, LFM3, Llama 3.2, Qwen) on the CPU in
   the browser. On Qwen2.5 1.5B, decoding goes from 0.20 to 20.8 tokens/s with output matching native
   onnxruntime.
 keywords:

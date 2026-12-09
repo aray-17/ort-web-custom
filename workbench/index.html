@@ -73,12 +73,12 @@ textarea { flex: 1; resize: none; height: 46px; padding: 11px 12px; border: 1px 
   <aside>
     <div>
       <h1>ort-web-custom</h1>
-      <p>Small language models (Qwen, Llama 3.2, Gemma 3, LFM3, Aion) on onnxruntime-web, inference in a Worker.</p>
+      <p>Small language models (Aion, Gemma 3, LFM3, Llama 3.2, Qwen) on onnxruntime-web, inference in a Worker.</p>
     </div>
     <div>
       <label for="model">Model</label>
       <select id="model">
-        <optgroup label="Qwen3.5 (hybrid attention, newest small Qwen)">
+        <optgroup label="Qwen3.5 (hybrid: linear + full attention)">
           <option value="../model-qwen3.5-0.8b" data-bpb="0.653" data-rank="4" data-decode="27.0" data-prefill="107" data-agree="114/114" data-name="Qwen3.5 0.8B" data-ref="../refs/qwen3.5-0.8b.json">Qwen3.5 0.8B (0.52 GiB)</option>
         </optgroup>
         <optgroup label="Qwen3">
