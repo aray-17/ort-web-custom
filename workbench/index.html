@@ -48,6 +48,9 @@ table.runs td { text-align: right; padding: 4px 8px; border-bottom: 1px solid va
 table.runs td:first-child, table.runs td:nth-child(2) { text-align: left; }
 table.runs td em { color: var(--muted); font-style: normal; }
 #runs { max-height: 240px; overflow-y: auto; }
+#turns { max-height: 220px; overflow-y: auto; }
+#turns-box summary { font-size: 13px; color: var(--muted); cursor: pointer; }
+#turns-box[open] summary { margin-bottom: 4px; }
 #log { overflow-y: auto; padding: 24px; }
 .msg { max-width: 72ch; margin: 0 0 20px; white-space: pre-wrap; }
 .msg.user { color: var(--muted); }
@@ -76,28 +79,28 @@ textarea { flex: 1; resize: none; height: 46px; padding: 11px 12px; border: 1px 
       <label for="model">Model</label>
       <select id="model">
         <optgroup label="Qwen3.5 (hybrid attention, newest small Qwen)">
-          <option value="../model-qwen3.5-0.8b" data-decode="27.0" data-prefill="107" data-agree="114/114" data-name="Qwen3.5 0.8B" data-ref="../refs/qwen3.5-0.8b.json">Qwen3.5 0.8B (0.52 GiB)</option>
+          <option value="../model-qwen3.5-0.8b" data-bpb="0.653" data-rank="4" data-decode="27.0" data-prefill="107" data-agree="114/114" data-name="Qwen3.5 0.8B" data-ref="../refs/qwen3.5-0.8b.json">Qwen3.5 0.8B (0.52 GiB)</option>
         </optgroup>
         <optgroup label="Qwen3">
-          <option value="../model-qwen3-1.7b" data-decode="12.0" data-prefill="33" data-agree="83/84" data-name="Qwen3 1.7B" data-ref="../refs/qwen3-1.7b.json">Qwen3 1.7B (1.20 GiB)</option>
+          <option value="../model-qwen3-1.7b" data-bpb="0.686" data-rank="6" data-decode="12.0" data-prefill="33" data-agree="83/84" data-name="Qwen3 1.7B" data-ref="../refs/qwen3-1.7b.json">Qwen3 1.7B (1.20 GiB)</option>
         </optgroup>
         <optgroup label="Qwen2.5">
-          <option value="../model" data-decode="18.6" data-prefill="48" data-agree="32/32" data-name="Qwen2.5 1.5B" data-ref="../refs/reference.json">Qwen2.5 1.5B Instruct (1.07 GiB)</option>
+          <option value="../model" data-bpb="0.652" data-rank="3" data-decode="18.6" data-prefill="48" data-agree="32/32" data-name="Qwen2.5 1.5B" data-ref="../refs/reference.json">Qwen2.5 1.5B Instruct (1.07 GiB)</option>
           <option value="../model-3b" data-decode="11.4" data-prefill="" data-agree="" data-name="Qwen2.5 Coder 3B">Qwen2.5 Coder 3B Instruct (2.14 GB)</option>
         </optgroup>
         <optgroup label="Gemma 3">
-          <option value="../model-gemma-3-270m" data-decode="52.5" data-prefill="155" data-agree="85/85" data-name="Gemma 3 270M" data-ref="../refs/gemma-3-270m.json">Gemma 3 270M (0.26 GiB)</option>
-          <option value="../model-gemma-3-1b" data-decode="23.8" data-prefill="59" data-agree="84/84" data-name="Gemma 3 1B" data-ref="../refs/gemma-3-1b.json">Gemma 3 1B (0.73 GiB)</option>
+          <option value="../model-gemma-3-270m" data-bpb="1.094" data-rank="9" data-decode="52.5" data-prefill="155" data-agree="85/85" data-name="Gemma 3 270M" data-ref="../refs/gemma-3-270m.json">Gemma 3 270M (0.26 GiB)</option>
+          <option value="../model-gemma-3-1b" data-bpb="0.885" data-rank="8" data-decode="23.8" data-prefill="59" data-agree="84/84" data-name="Gemma 3 1B" data-ref="../refs/gemma-3-1b.json">Gemma 3 1B (0.73 GiB)</option>
         </optgroup>
         <optgroup label="Llama 3.2">
-          <option value="../model-llama-3.2-1b" data-decode="17.5" data-prefill="36" data-agree="91/93" data-name="Llama 3.2 1B" data-ref="../refs/llama-3.2-1b.json">Llama 3.2 1B Instruct (0.90 GiB)</option>
-          <option value="../model-llama-3.2-3b" data-decode="6.4" data-prefill="14" data-agree="97/97" data-name="Llama 3.2 3B" data-ref="../refs/llama-3.2-3b.json">Llama 3.2 3B Instruct (2.16 GiB)</option>
+          <option value="../model-llama-3.2-1b" data-bpb="0.720" data-rank="7" data-decode="17.5" data-prefill="36" data-agree="91/93" data-name="Llama 3.2 1B" data-ref="../refs/llama-3.2-1b.json">Llama 3.2 1B Instruct (0.90 GiB)</option>
+          <option value="../model-llama-3.2-3b" data-bpb="0.681" data-rank="5" data-decode="6.4" data-prefill="14" data-agree="97/97" data-name="Llama 3.2 3B" data-ref="../refs/llama-3.2-3b.json">Llama 3.2 3B Instruct (2.16 GiB)</option>
         </optgroup>
         <optgroup label="LFM3 (hybrid convolution + attention)">
-          <option value="../model-lfm3-1.7b" data-decode="16.4" data-prefill="42" data-agree="133/135" data-name="LFM3 1.7B" data-ref="../refs/lfm3-1.7b.json">LFM3 1.7B (1.11 GiB)</option>
+          <option value="../model-lfm3-1.7b" data-bpb="0.636" data-rank="2" data-decode="16.4" data-prefill="42" data-agree="133/135" data-name="LFM3 1.7B" data-ref="../refs/lfm3-1.7b.json">LFM3 1.7B (1.11 GiB)</option>
         </optgroup>
         <optgroup label="Aion">
-          <option value="../model-aion-2.3b" data-decode="7.2" data-prefill="19" data-agree="80/80" data-name="Aion 2.3B" data-ref="../refs/aion-2.3b.json">Aion 1.0 Instruct 2.3B (1.34 GiB)</option>
+          <option value="../model-aion-2.3b" data-bpb="0.608" data-rank="1" data-decode="7.2" data-prefill="19" data-agree="80/80" data-name="Aion 2.3B" data-ref="../refs/aion-2.3b.json">Aion 1.0 Instruct 2.3B (1.34 GiB)</option>
         </optgroup>
       </select>
       <p class="hint" id="model-hint">Models you have not converted yet are greyed out; <code>python3 tools/convert.py --model &lt;name&gt;</code> fetches and converts one. Layer counts and cache layout come from each model's config.json.</p>
@@ -155,10 +158,12 @@ textarea { flex: 1; resize: none; height: 46px; padding: 11px 12px; border: 1px 
       <dt>Weights</dt><dd id="f-data">none</dd>
       <dt>Load time</dt><dd id="f-load">none</dd>
       <dt>WASM heap</dt><dd id="f-heap">none</dd>
+      <dt>Heap drift</dt><dd id="f-drift">no turns yet</dd>
       <dt>Context</dt><dd id="f-ctx">0 tokens</dd>
       <dt>Decode speed</dt><dd id="f-speed">none</dd>
       <dt>Prefill speed</dt><dd id="f-prefill">none</dd>
       <dt>Published (README)</dt><dd id="f-published">none</dd>
+      <dt>Quality</dt><dd id="f-quality">none</dd>
     </dl>
     <button id="reset" class="quiet" disabled>Clear conversation</button>
   </aside>
@@ -175,6 +180,12 @@ textarea { flex: 1; resize: none; height: 46px; padding: 11px 12px; border: 1px 
       <div id="runs"><p class="empty">No runs yet. Load a model and press <strong>Measure prefill + decode</strong>.
       To compare kernels, measure one, change <strong>Kernel</strong>, reload the page and measure again &mdash;
       rows persist in this browser.</p></div>
+    </section>
+    <section class="ribbon" aria-label="Per-turn metrics">
+      <details id="turns-box">
+        <summary>Per turn &mdash; prefill, decode and heap drift across the conversation</summary>
+        <div id="turns"><p class="empty">Send a message; each turn is recorded here.</p></div>
+      </details>
     </section>
     <div id="log" aria-live="polite"><p class="empty">Load the model, then ask anything. The ribbon above should stay flat across turns; growth means a leaked tensor or a kernel that dequantizes weights on the fly.</p></div>
     <form id="ask"><textarea id="q" placeholder="Load a model to start" disabled></textarea><button id="send" disabled>Send</button></form>
@@ -210,6 +221,38 @@ const saveRuns = r => { try { localStorage.setItem(RUNS_KEY, JSON.stringify(r.sl
 function recordRun(r) {
   const runs = loadRuns().filter(x => !(x.model === r.model && x.ep === r.ep && x.kernel === r.kernel));
   runs.push(r); saveRuns(runs); renderRuns();
+}
+
+const turns = [];
+function renderTurns() {
+  const host = $('turns');
+  if (!turns.length) { host.innerHTML = '<p class="empty">Send a message; each turn is recorded here.</p>'; return; }
+  const base = turns[0].heap;
+  let html = '<table class="runs"><thead><tr><th>Turn</th><th>Prompt</th><th>Prefill</th><th>First token</th>' +
+             '<th>Generated</th><th>Decode</th><th>Context</th><th>Heap</th><th>Drift</th></tr></thead><tbody>';
+  for (const t of turns) {
+    const drift = t.heap - base;
+    html += `<tr><td>${t.i}</td><td>${t.promptTokens}</td>` +
+            `<td>${t.prefillTokPerS.toFixed(1)}</td><td>${(t.prefillMs / 1000).toFixed(2)} s</td>` +
+            `<td>${t.genTokens}</td><td>${t.tokPerS.toFixed(1)}</td><td>${t.ctx}</td>` +
+            `<td>${t.heap} MB</td><td>${t.i === 1 ? '--' : (drift > 0 ? '+' : '') + drift + ' MB'}</td></tr>`;
+  }
+  html += '</tbody></table><p class="hint">Prefill and decode are tokens/s. Drift is heap measured against ' +
+          'the end of turn 1, since load and the first prefill allocate the steady-state working set. ' +
+          'It should stay near zero: sustained growth is a leaked tensor, or a kernel dequantizing weights ' +
+          'per call. Context grows every turn, so the KV cache alone accounts for a slow, bounded rise.</p>';
+  host.innerHTML = html;
+}
+
+function recordTurn(m) {
+  turns.push({ i: turns.length + 1, promptTokens: m.promptTokens, prefillMs: m.prefillMs,
+               prefillTokPerS: m.promptTokens / (m.prefillMs / 1000), genTokens: m.genTokens,
+               tokPerS: m.tokPerS, ctx: m.ctx, heap: m.heap });
+  const d = m.heap - turns[0].heap;
+  $('f-drift').textContent = turns.length < 2 ? 'baseline set (turn 1)'
+    : `${d > 0 ? '+' : ''}${d} MB over ${turns.length} turns`;
+  if (turns.length === 2) $('turns-box').open = true;   // open itself once there is something to compare
+  renderTurns();
 }
 
 function renderRuns() {
@@ -318,7 +361,7 @@ worker.onmessage = ({ data: m }) => {
       (m.stopped === 'context' ? ' (cut off: the conversation is full; clear it to continue)'
        : m.stopped === 'length' ? (m.thinking && !m.text ? ' (the reply budget ran out while still thinking: small Qwen3.5 models can reason for thousands of tokens, so try 4B or turn thinking off)'
                                  : ' (stopped at the reply limit)') : '');
-    cur?.append(s); cur = null; $('f-ctx').textContent = `${m.ctx} tokens`; status('Ready.');
+    cur?.append(s); cur = null; $('f-ctx').textContent = `${m.ctx} tokens`; recordTurn(m); status('Ready.');
   }
   if (m.type === 'verify') {
     const ok = m.match === m.of, p = add('bot', `Reference check: ${m.match} of ${m.of} greedy tokens match native onnxruntime on the original model.\n${m.text}`);
@@ -359,6 +402,9 @@ function showPublished() {
   $('f-published').textContent = d
     ? `${d} tok/s decode${pre ? `, ${pre} prefill` : ''}${ag ? `, ${ag} agreement` : ''}`
     : 'not published';
+  // Bits per byte from bench/eval_models.mjs: lower is better, and comparable across tokenizers.
+  const b = o?.dataset.bpb, rank = o?.dataset.rank;
+  $('f-quality').textContent = b ? `${b} bits/byte (${rank} of 9 measured, lower is better)` : 'not measured';
 }
 $('model').addEventListener('change', showPublished);
 showPublished();
@@ -372,7 +418,10 @@ function syncKernel() {
 $('ep').addEventListener('change', syncKernel);
 syncKernel();
 renderRuns();
-$('reset').onclick = () => { $('log').innerHTML = ''; worker.postMessage({ type: 'reset' }); $('f-ctx').textContent = '0 tokens'; };
+$('reset').onclick = () => {
+  $('log').innerHTML = ''; worker.postMessage({ type: 'reset' }); $('f-ctx').textContent = '0 tokens';
+  turns.length = 0; $('f-drift').textContent = 'no turns yet'; renderTurns();
+};
 $('ask').onsubmit = e => { e.preventDefault(); const t = $('q').value.trim(); if (!t) return; add('user', t); $('q').value = ''; setBusy(true); status('Generating'); worker.postMessage({ type: 'chat', text: t, maxNew: window.thinkingOn ? 2048 : 512, decoding: $('decoding').value }); };
 $('q').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('ask').requestSubmit(); } };
 matchMedia('(prefers-color-scheme: dark)').onchange = draw;
