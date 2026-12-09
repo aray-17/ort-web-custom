@@ -1,0 +1,50 @@
+{
+ "models": {
+  "gemma-3-270m": {
+   "download_bytes": 301558597,
+   "chars_per_token": 4.873,
+   "vocab": 262144
+  },
+  "qwen3.5-0.8b": {
+   "download_bytes": 575333472,
+   "chars_per_token": 4.772,
+   "vocab": 248320
+  },
+  "gemma-3-1b": {
+   "download_bytes": 804282280,
+   "chars_per_token": 4.873,
+   "vocab": 262144
+  },
+  "llama-3.2-1b": {
+   "download_bytes": 982113514,
+   "chars_per_token": 4.898,
+   "vocab": 128256
+  },
+  "qwen2.5-1.5b": {
+   "download_bytes": 1152862883,
+   "chars_per_token": 4.773,
+   "vocab": 151936
+  },
+  "qwen3-1.7b": {
+   "download_bytes": 1300666867,
+   "chars_per_token": 4.773,
+   "vocab": 151936
+  },
+  "lfm3-1.7b": {
+   "download_bytes": 1204847864,
+   "chars_per_token": 4.868,
+   "vocab": 128000
+  },
+  "aion-2.3b": {
+   "download_bytes": 1455482794,
+   "chars_per_token": 4.944,
+   "vocab": 200029
+  },
+  "llama-3.2-3b": {
+   "download_bytes": 2333809955,
+   "chars_per_token": 4.898,
+   "vocab": 128256
+  }
+ },
+ "note": "WASM CPU EP in Chromium through the workbench worker (bench/check_ref_browser.py --speed), 6 threads, Apple M1 Pro 16 GB; download = model.onnx + external data + tokenizer files; chars_per_token over the 200 SQuAD passages bench/evals.py samples"
+}
