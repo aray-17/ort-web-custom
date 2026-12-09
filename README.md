@@ -64,8 +64,9 @@ original export (`bench/native_ref.py`). The fourth turn asks for two facts plan
 broken cache shows up as a collapsed turn rather than one wrong token.
 
 The same converted files also run on **WebGPU** with the same agreement: Qwen3.5 0.8B at 34.6 tok/s and
-Qwen3 1.7B at 29.1 tok/s. The Llama, Gemma, LFM3 and Aion conversions have been measured on the CPU path only. The CPU path is this project's focus because it runs everywhere, including
-machines whose GPU or browser lacks WebGPU.
+Qwen3 1.7B at 29.1 tok/s. The Llama, Gemma, LFM3 and Aion conversions have been measured on the CPU path
+only. The CPU path is this project's focus because it runs everywhere, including machines whose GPU or
+browser lacks WebGPU.
 
 ## Quick start
 
