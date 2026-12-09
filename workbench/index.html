@@ -41,6 +41,13 @@ main { display: grid; grid-template-rows: auto 1fr auto; min-width: 0; }
 .ribbon header { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); }
 .ribbon header strong { color: var(--ink); font-weight: 600; }
 canvas { width: 100%; height: 64px; display: block; margin-top: 6px; }
+table.runs { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 13px; font-variant-numeric: tabular-nums; }
+table.runs th { text-align: right; font-weight: 600; color: var(--muted); padding: 4px 8px; border-bottom: 1px solid var(--rule); }
+table.runs th:first-child, table.runs th:nth-child(2) { text-align: left; }
+table.runs td { text-align: right; padding: 4px 8px; border-bottom: 1px solid var(--rule); }
+table.runs td:first-child, table.runs td:nth-child(2) { text-align: left; }
+table.runs td em { color: var(--muted); font-style: normal; }
+#runs { max-height: 240px; overflow-y: auto; }
 #log { overflow-y: auto; padding: 24px; }
 .msg { max-width: 72ch; margin: 0 0 20px; white-space: pre-wrap; }
 .msg.user { color: var(--muted); }
@@ -69,28 +76,28 @@ textarea { flex: 1; resize: none; height: 46px; padding: 11px 12px; border: 1px 
       <label for="model">Model</label>
       <select id="model">
         <optgroup label="Qwen3.5 (hybrid attention, newest small Qwen)">
-          <option value="../model-qwen3.5-0.8b" data-name="Qwen3.5 0.8B" data-ref="../refs/qwen3.5-0.8b.json">Qwen3.5 0.8B (0.52 GiB)</option>
+          <option value="../model-qwen3.5-0.8b" data-decode="27.0" data-prefill="107" data-agree="114/114" data-name="Qwen3.5 0.8B" data-ref="../refs/qwen3.5-0.8b.json">Qwen3.5 0.8B (0.52 GiB)</option>
         </optgroup>
         <optgroup label="Qwen3">
-          <option value="../model-qwen3-1.7b" data-name="Qwen3 1.7B" data-ref="../refs/qwen3-1.7b.json">Qwen3 1.7B (1.20 GiB)</option>
+          <option value="../model-qwen3-1.7b" data-decode="12.0" data-prefill="33" data-agree="83/84" data-name="Qwen3 1.7B" data-ref="../refs/qwen3-1.7b.json">Qwen3 1.7B (1.20 GiB)</option>
         </optgroup>
         <optgroup label="Qwen2.5">
-          <option value="../model" data-name="Qwen2.5 1.5B" data-ref="../refs/reference.json">Qwen2.5 1.5B Instruct (1.07 GiB)</option>
-          <option value="../model-3b" data-name="Qwen2.5 Coder 3B">Qwen2.5 Coder 3B Instruct (2.14 GB)</option>
+          <option value="../model" data-decode="18.6" data-prefill="48" data-agree="32/32" data-name="Qwen2.5 1.5B" data-ref="../refs/reference.json">Qwen2.5 1.5B Instruct (1.07 GiB)</option>
+          <option value="../model-3b" data-decode="11.4" data-prefill="" data-agree="" data-name="Qwen2.5 Coder 3B">Qwen2.5 Coder 3B Instruct (2.14 GB)</option>
         </optgroup>
         <optgroup label="Gemma 3">
-          <option value="../model-gemma-3-270m" data-name="Gemma 3 270M" data-ref="../refs/gemma-3-270m.json">Gemma 3 270M (0.26 GiB)</option>
-          <option value="../model-gemma-3-1b" data-name="Gemma 3 1B" data-ref="../refs/gemma-3-1b.json">Gemma 3 1B (0.73 GiB)</option>
+          <option value="../model-gemma-3-270m" data-decode="52.5" data-prefill="155" data-agree="85/85" data-name="Gemma 3 270M" data-ref="../refs/gemma-3-270m.json">Gemma 3 270M (0.26 GiB)</option>
+          <option value="../model-gemma-3-1b" data-decode="23.8" data-prefill="59" data-agree="84/84" data-name="Gemma 3 1B" data-ref="../refs/gemma-3-1b.json">Gemma 3 1B (0.73 GiB)</option>
         </optgroup>
         <optgroup label="Llama 3.2">
-          <option value="../model-llama-3.2-1b" data-name="Llama 3.2 1B" data-ref="../refs/llama-3.2-1b.json">Llama 3.2 1B Instruct (0.90 GiB)</option>
-          <option value="../model-llama-3.2-3b" data-name="Llama 3.2 3B" data-ref="../refs/llama-3.2-3b.json">Llama 3.2 3B Instruct (2.16 GiB)</option>
+          <option value="../model-llama-3.2-1b" data-decode="17.5" data-prefill="36" data-agree="91/93" data-name="Llama 3.2 1B" data-ref="../refs/llama-3.2-1b.json">Llama 3.2 1B Instruct (0.90 GiB)</option>
+          <option value="../model-llama-3.2-3b" data-decode="6.4" data-prefill="14" data-agree="97/97" data-name="Llama 3.2 3B" data-ref="../refs/llama-3.2-3b.json">Llama 3.2 3B Instruct (2.16 GiB)</option>
         </optgroup>
         <optgroup label="LFM3 (hybrid convolution + attention)">
-          <option value="../model-lfm3-1.7b" data-name="LFM3 1.7B" data-ref="../refs/lfm3-1.7b.json">LFM3 1.7B (1.11 GiB)</option>
+          <option value="../model-lfm3-1.7b" data-decode="16.4" data-prefill="42" data-agree="133/135" data-name="LFM3 1.7B" data-ref="../refs/lfm3-1.7b.json">LFM3 1.7B (1.11 GiB)</option>
         </optgroup>
         <optgroup label="Aion">
-          <option value="../model-aion-2.3b" data-name="Aion 2.3B" data-ref="../refs/aion-2.3b.json">Aion 1.0 Instruct 2.3B (1.34 GiB)</option>
+          <option value="../model-aion-2.3b" data-decode="7.2" data-prefill="19" data-agree="80/80" data-name="Aion 2.3B" data-ref="../refs/aion-2.3b.json">Aion 1.0 Instruct 2.3B (1.34 GiB)</option>
         </optgroup>
       </select>
       <p class="hint" id="model-hint">Models you have not converted yet are greyed out; <code>python3 tools/convert.py --model &lt;name&gt;</code> fetches and converts one. Layer counts and cache layout come from each model's config.json.</p>
@@ -113,6 +120,16 @@ textarea { flex: 1; resize: none; height: 46px; padding: 11px 12px; border: 1px 
       </select>
     </div>
     <div>
+      <label for="kernel">Kernel (WASM CPU only)</label>
+      <select id="kernel">
+        <option value="custom">Custom MatMulNBits (vendor/ort-custom)</option>
+        <option value="stock">Stock onnxruntime-web (node_modules)</option>
+      </select>
+      <p class="hint" id="kernel-hint">This is the head-to-head. Stock onnxruntime-web has no quantized WASM
+      kernel, so it expands every 4-bit weight to fp32 on each call. Measure one, reload the page, measure
+      the other: a WASM runtime cannot be swapped in a loaded page, and results persist across reloads.</p>
+    </div>
+    <div>
       <label for="bundle">Runtime bundle</label>
       <select id="bundle">
         <option value="ort.jspi.min.mjs">JSPI, native WebGPU EP</option>
@@ -126,6 +143,12 @@ textarea { flex: 1; resize: none; height: 46px; padding: 11px 12px; border: 1px 
       <button id="load">Load model</button>
       <button id="verify" class="quiet" disabled>Verify output</button>
     </div>
+    <div class="row">
+      <button id="measure" class="quiet" disabled>Measure prefill + decode</button>
+    </div>
+    <p class="hint">Measure runs a fixed prompt, then greedy decode, and reports both rates &mdash; the same
+    measurement that produced the figures in README. Best of two runs on the custom kernel; one short run on
+    stock, which is too slow to decode 128 tokens.</p>
     <div id="status" role="status">Model not loaded.</div>
     <dl id="facts">
       <dt>Adapter</dt><dd id="f-adapter">none</dd>
@@ -134,6 +157,8 @@ textarea { flex: 1; resize: none; height: 46px; padding: 11px 12px; border: 1px 
       <dt>WASM heap</dt><dd id="f-heap">none</dd>
       <dt>Context</dt><dd id="f-ctx">0 tokens</dd>
       <dt>Decode speed</dt><dd id="f-speed">none</dd>
+      <dt>Prefill speed</dt><dd id="f-prefill">none</dd>
+      <dt>Published (README)</dt><dd id="f-published">none</dd>
     </dl>
     <button id="reset" class="quiet" disabled>Clear conversation</button>
   </aside>
@@ -141,6 +166,15 @@ textarea { flex: 1; resize: none; height: 46px; padding: 11px 12px; border: 1px 
     <section class="ribbon" aria-label="WASM heap per token">
       <header><span>WASM heap, sampled every token</span><span id="peak">No samples yet</span></header>
       <canvas id="spark" width="1200" height="128"></canvas>
+    </section>
+    <section class="ribbon" aria-label="Measured runs">
+      <header>
+        <span>Head to head &mdash; measured here, against README's published figures</span>
+        <span><button id="clear-runs" class="quiet">Clear</button></span>
+      </header>
+      <div id="runs"><p class="empty">No runs yet. Load a model and press <strong>Measure prefill + decode</strong>.
+      To compare kernels, measure one, change <strong>Kernel</strong>, reload the page and measure again &mdash;
+      rows persist in this browser.</p></div>
     </section>
     <div id="log" aria-live="polite"><p class="empty">Load the model, then ask anything. The ribbon above should stay flat across turns; growth means a leaked tensor or a kernel that dequantizes weights on the fly.</p></div>
     <form id="ask"><textarea id="q" placeholder="Load a model to start" disabled></textarea><button id="send" disabled>Send</button></form>
@@ -167,8 +201,46 @@ function draw() {
 }
 function sample(mb) { samples.push(mb); if (samples.length > 2000) samples.shift(); peak = Math.max(peak, mb); $('peak').innerHTML = `now <strong>${mb} MB</strong>, peak <strong>${peak} MB</strong>`; $('f-heap').textContent = `${mb} MB`; draw(); }
 function add(cls, text) { $('log').querySelector('.empty')?.remove(); const p = document.createElement('p'); p.className = `msg ${cls}`; p.textContent = text; $('log').append(p); $('log').scrollTop = 1e9; return p; }
+// Measured runs, kept in this browser so a kernel comparison survives the page reload that switching
+// runtimes requires. Keyed by model + EP + kernel, newest measurement wins.
+const RUNS_KEY = 'owc-runs-v1';
+const loadRuns = () => { try { return JSON.parse(localStorage.getItem(RUNS_KEY)) || []; } catch { return []; } };
+const saveRuns = r => { try { localStorage.setItem(RUNS_KEY, JSON.stringify(r.slice(-40))); } catch { /* private mode */ } };
+
+function recordRun(r) {
+  const runs = loadRuns().filter(x => !(x.model === r.model && x.ep === r.ep && x.kernel === r.kernel));
+  runs.push(r); saveRuns(runs); renderRuns();
+}
+
+function renderRuns() {
+  const runs = loadRuns(), host = $('runs');
+  if (!runs.length) { host.innerHTML = '<p class="empty">No runs yet. Load a model and press <strong>Measure prefill + decode</strong>.</p>'; return; }
+  const byModel = {};
+  for (const r of runs) (byModel[r.model] ??= []).push(r);
+  let html = '<table class="runs"><thead><tr><th>Model</th><th>Runtime</th><th>Prefill</th><th>Decode</th>' +
+             '<th>Heap</th><th>vs stock</th><th>Published</th></tr></thead><tbody>';
+  for (const [model, rs] of Object.entries(byModel)) {
+    const stock = rs.find(r => r.kernel === 'stock' && r.ep === 'wasm');
+    rs.sort((a, b) => (a.ep + a.kernel).localeCompare(b.ep + b.kernel));
+    for (const r of rs) {
+      const label = r.ep === 'webgpu' ? 'WebGPU' : r.kernel === 'stock' ? 'WASM, stock' : 'WASM, custom';
+      // Only the custom row earns a ratio, and only when a stock row for the same model exists.
+      const ratio = (stock && r !== stock && r.ep === 'wasm' && stock.decode > 0)
+        ? `<strong>${(r.decode / stock.decode).toFixed(1)}x</strong>` : '--';
+      const pub = r.ep === 'wasm' && r.kernel === 'custom' && r.published ? `${r.published} tok/s` : '--';
+      html += `<tr><td>${r.model}</td><td>${label}${r.kernelActive === false && r.kernel === 'custom' ? ' <em>(kernel inactive!)</em>' : ''}</td>` +
+              `<td>${r.prefill ? r.prefill.toFixed(1) : '--'}</td><td>${r.decode.toFixed(2)}</td>` +
+              `<td>${r.heap} MB</td><td>${ratio}</td><td>${pub}</td></tr>`;
+    }
+  }
+  html += '</tbody></table><p class="hint">Decode and prefill are tokens/s, higher is better. "vs stock" is ' +
+          'this machine\'s own ratio, not a published figure. "Published" is README\'s WASM decode rate, ' +
+          'measured on an M1 Pro at 6 threads &mdash; your hardware and thread count will differ.</p>';
+  host.innerHTML = html;
+}
+
 function setBusy(b) {
-  ['load', 'verify', 'send', 'reset', 'q'].forEach(id => $(id).disabled = b || (id !== 'load' && !window.loaded));
+  ['load', 'verify', 'measure', 'send', 'reset', 'q'].forEach(id => $(id).disabled = b || (id !== 'load' && !window.loaded));
   // Say why the box is dead, rather than leaving a normal-looking input that ignores you.
   $('q').placeholder = !window.loaded ? 'Load a model to start' : b ? 'Working...' : `Ask ${window.modelName ?? 'the model'}`;
 }
@@ -199,6 +271,20 @@ worker.onmessage = ({ data: m }) => {
   if (m.type === 'error') status(m.msg, true);
   if (m.type === 'context-full') { status(m.msg, true); cur = null; }
   if (m.type === 'idle') setBusy(false);
+  if (m.type === 'speed') {
+    const o = [...$('model').options].find(x => x.dataset.name === window.modelName);
+    const stock = $('ep').value === 'wasm' && $('kernel').value === 'stock';
+    $('f-speed').textContent = `${m.decodeTokPerS.toFixed(2)} tok/s`;
+    $('f-prefill').textContent = `${m.prefillTokPerS.toFixed(1)} tok/s (${m.promptTokens} tokens)`;
+    recordRun({ model: window.modelName ?? 'unknown', ep: $('ep').value, kernel: stock ? 'stock' : 'custom',
+                prefill: m.prefillTokPerS, decode: m.decodeTokPerS, heap: m.heap,
+                kernelActive: m.kernelActive, threads: m.threads,
+                published: o?.dataset.decode ? Number(o.dataset.decode) : null });
+    add('bot', `Measured: prefill ${m.prefillTokPerS.toFixed(1)} tok/s over ${m.promptTokens} tokens, ` +
+               `decode ${m.decodeTokPerS.toFixed(2)} tok/s over ${m.genTokens} tokens, ` +
+               `${m.threads} threads, heap ${m.heap} MB, custom kernel ${m.kernelActive ? 'active' : 'NOT active'}.`);
+    status('Measurement complete.');
+  }
   if (m.type === 'loaded') {
     window.loaded = true;
     $('f-adapter').textContent = m.adapter ? `${m.adapter.vendor} ${m.adapter.arch}${m.adapter.f16 ? ', f16' : ''}` : 'CPU';
@@ -242,8 +328,11 @@ worker.onmessage = ({ data: m }) => {
 $('load').onclick = () => {
   setBusy(true);
   const opt = $('model').selectedOptions[0];
+  // 'installed' makes the worker use node_modules' stock artifact instead of vendor/ort-custom.
+  const stock = $('ep').value === 'wasm' && $('kernel').value === 'stock';
   worker.postMessage({ type: 'load', ep: $('ep').value, bundle: $('bundle').value, modelBase: opt.value,
-                       refUrl: opt.dataset.ref ?? null, thinking: $('thinking').checked });
+                       refUrl: opt.dataset.ref ?? null, thinking: $('thinking').checked,
+                       wasmPaths: stock ? 'installed' : null });
 };
 // Grey out models that have not been converted, so the list shows what exists rather than failing on load.
 for (const opt of $('model').options) {
@@ -254,6 +343,35 @@ for (const opt of $('model').options) {
   });
 }
 $('verify').onclick = () => { setBusy(true); status('Running the 8-token reference check'); worker.postMessage({ type: 'verify', n: 8 }); };
+// Stock cannot decode 128 tokens in reasonable time (~0.2 tok/s on a 1.5B), so it gets one short run.
+$('measure').onclick = () => {
+  const stock = $('ep').value === 'wasm' && $('kernel').value === 'stock';
+  setBusy(true);
+  status(stock ? 'Measuring stock kernel (8 tokens; this is the slow one)' : 'Measuring prefill and decode (best of 2)');
+  worker.postMessage({ type: 'speed', maxNew: stock ? 8 : 128, runs: stock ? 1 : 2 });
+};
+$('clear-runs').onclick = () => { saveRuns([]); renderRuns(); };
+
+// Show what README publishes for the selected model, so a measurement has something to sit next to.
+function showPublished() {
+  const o = $('model').selectedOptions[0];
+  const d = o?.dataset.decode, pre = o?.dataset.prefill, ag = o?.dataset.agree;
+  $('f-published').textContent = d
+    ? `${d} tok/s decode${pre ? `, ${pre} prefill` : ''}${ag ? `, ${ag} agreement` : ''}`
+    : 'not published';
+}
+$('model').addEventListener('change', showPublished);
+showPublished();
+
+// The kernel choice only means anything on the CPU EP.
+function syncKernel() {
+  const wasm = $('ep').value === 'wasm';
+  $('kernel').disabled = !wasm;
+  $('kernel-hint').style.opacity = wasm ? '' : '0.5';
+}
+$('ep').addEventListener('change', syncKernel);
+syncKernel();
+renderRuns();
 $('reset').onclick = () => { $('log').innerHTML = ''; worker.postMessage({ type: 'reset' }); $('f-ctx').textContent = '0 tokens'; };
 $('ask').onsubmit = e => { e.preventDefault(); const t = $('q').value.trim(); if (!t) return; add('user', t); $('q').value = ''; setBusy(true); status('Generating'); worker.postMessage({ type: 'chat', text: t, maxNew: window.thinkingOn ? 2048 : 512, decoding: $('decoding').value }); };
 $('q').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('ask').requestSubmit(); } };

@@ -25,7 +25,9 @@ What is here:
 - **A small decode engine** (`src/engine.mjs`): cache carried across turns, hybrid models (Qwen3.5's linear
   attention, LFM3's convolutions), the chat formats of five model families, KV trimming with per-layer RoPE
   re-rotation, sampling with the model cards' settings, a thinking mode.
-- **A workbench**, a local web app to load a converted model and chat, with the WASM heap plotted per token.
+- **A workbench**, a local web app to load a converted model and chat, with the WASM heap plotted per
+  token, a prefill-and-decode measurement, and a kernel selector that runs the stock-against-custom
+  comparison in your own browser.
 - **Correctness gates**: every model is checked token by token against native onnxruntime before it is
   listed, its chat format is checked against the model's own template, and long conversations are checked
   for heap growth.
@@ -52,12 +54,12 @@ What is here:
 not published in this repository. See "What is not in this repository" below.
 ‡ Against native onnxruntime computing in fp32. Aion's only ONNX export computes in fp16, which the
 converter widens to fp32 for the CPU kernel; against the fp16 original it agrees on 72 of 84 tokens, a
-precision gap rather than an error (FINDINGS.md section 10).
+precision gap rather than an error ([FINDINGS 10](docs/FINDINGS.md#10-beyond-qwen-llama-32-gemma-3-lfm3-and-aion)).
 
 Measured on an Apple M1 Pro (8 cores, 16 GB) in Chromium 153, 6 threads, greedy decoding. Decode is
 measured over up to 128 tokens after a 440-token prompt, and prefill over that prompt (`bench/check_ref_browser.py
 --speed`); the non-Qwen models wrap the same prompt in their own chat format and stop after 66 to 121
-tokens. Each figure is the best of two or more isolated runs; FINDINGS.md sections 9 and 10 list every run. The
+tokens. Each figure is the best of two or more isolated runs; [FINDINGS 9](docs/FINDINGS.md#9-qwen3-qwen35-and-a-64-bit-heap) and [10](docs/FINDINGS.md#10-beyond-qwen-llama-32-gemma-3-lfm3-and-aion) list every run. The
 Coder 3B row and the WebGPU figures are older measurements made in Node and on WebGPU, at short context.
 Agreement is top-1 over every token of a 4-turn conversation recorded from native onnxruntime on the
 original export (`bench/native_ref.py`). The fourth turn asks for two facts planted in the first, so a
@@ -67,6 +69,61 @@ The same converted files also run on **WebGPU** with the same agreement: Qwen3.5
 Qwen3 1.7B at 29.1 tok/s. The Llama, Gemma, LFM3 and Aion conversions have been measured on the CPU path
 only. The CPU path is this project's focus because it runs everywhere, including machines whose GPU or
 browser lacks WebGPU.
+
+### Head to head
+
+Three comparisons, each reproducible here.
+
+**The custom kernel against stock onnxruntime-web.** This is the claim the project rests on. Same model,
+same source, same converted files; the only difference is which `MatMulNBits` runs. Like for like, in Node
+at one thread ([FINDINGS 5](docs/FINDINGS.md#5-the-custom-build-the-wasm-cpu-path-becomes-usable)):
+
+| Qwen2.5 1.5B, WASM CPU, 1 thread | Stock 1.30.0 | This repository |
+|---|---|---|
+| Decode | 0.20 tok/s | **5.39 tok/s** (27x) |
+| One decode step | 5,248 ms | **230 ms** (23x) |
+| `MatMulNBits` share of that step | 5,193.7 ms (99.3%) | **203.3 ms** (91.5%) |
+| `lm_head` alone | 980 ms | **30 ms** (33x) |
+| Heap growth on the first decode step | about +890 MB | **0 MB** |
+
+The ~100x in the opening paragraph is the end-to-end figure a user actually gets: 0.20 tok/s on stock at one
+thread against 20.8 tok/s on the custom build at six. It therefore bundles the kernel's gain with threading,
+which the 27x above isolates. Both are real; they answer different questions.
+
+Per operator, `custom/kernel_test.mjs` measures the kernel against the fallback it replaces: 24.9x on
+`gate_proj`/`up_proj`, 26.6x on `down_proj`, 31.6x on the 8-bit `lm_head`. The workbench's **Kernel**
+selector runs the same head-to-head in your own browser.
+
+**The CPU path against WebGPU.** Same converted files, same agreement:
+
+| Model | WASM CPU | WebGPU |
+|---|---|---|
+| Qwen3.5 0.8B | 27.0 tok/s | 34.6 tok/s |
+| Qwen3 1.7B | 12.0 tok/s | 29.1 tok/s |
+
+**One model against another.** Greedy-token matching cannot compare two different models, because there is
+no shared reference continuation; cross-entropy on the same held-out text can. `bench/compare_models.mjs`
+teacher-forces three passages through both. Qwen2.5 1.5B against Coder 3B: mean cross-entropy 2.237 against
+2.119, about 12% lower perplexity for double the weights and roughly half the speed.
+[FINDINGS 6d](docs/FINDINGS.md#6d-quality-qwen25-15b-against-qwen25-coder-3b) keeps the caveats, including that the 3B has *lower* top-1 on prose despite the
+better cross-entropy, which matters if you decode greedily.
+
+### Where each number comes from
+
+Every figure above is measured, and every one has a tool that reproduces it.
+
+| Metric | Reproduce with | Recorded in |
+|---|---|---|
+| Decode tok/s | the workbench's **Measure prefill + decode**, or `bench/check_ref_browser.py <model> <ref> --speed` | [5](docs/FINDINGS.md#5-the-custom-build-the-wasm-cpu-path-becomes-usable), [9](docs/FINDINGS.md#9-qwen3-qwen35-and-a-64-bit-heap), [10](docs/FINDINGS.md#10-beyond-qwen-llama-32-gemma-3-lfm3-and-aion) |
+| Prefill tok/s | the same measurement | [9](docs/FINDINGS.md#9-qwen3-qwen35-and-a-64-bit-heap), [10](docs/FINDINGS.md#10-beyond-qwen-llama-32-gemma-3-lfm3-and-aion) |
+| Agreement with native ORT | `bench/native_ref.py` to record, then `bench/check_ref.mjs` to check | [10](docs/FINDINGS.md#10-beyond-qwen-llama-32-gemma-3-lfm3-and-aion) |
+| Quality, cross-entropy and perplexity | `bench/compare_models.mjs` | [6d](docs/FINDINGS.md#6d-quality-qwen25-15b-against-qwen25-coder-3b) |
+| Flat heap across a conversation | `bench/reliability.py`, or watch the workbench ribbon | [6](docs/FINDINGS.md#6-reliability-over-a-long-conversation) |
+| KV-trim re-rotation correctness | `bench/kv_trim.mjs <model> --rotation` | [6b](docs/FINDINGS.md#6b-kv-cache-trimming-for-long-conversations) |
+| Per-operator kernel speedup | `custom/kernel_test.mjs` | [5](docs/FINDINGS.md#5-the-custom-build-the-wasm-cpu-path-becomes-usable) |
+| Whether the custom kernel is active | `bench/kernel_active.mjs`, or the workbench status line | [5](docs/FINDINGS.md#5-the-custom-build-the-wasm-cpu-path-becomes-usable) |
+| Why the published export needed fixing | `tools/convert.py --model <name>` | [1](docs/FINDINGS.md#1-the-published-q4-model-does-not-fit-for-a-reason-unrelated-to-ort-web), [2](docs/FINDINGS.md#2-the-fix-one-shared-8-bit-tensor-for-embedding-and-lm_head) |
+| Why stock WASM is unusable | `bench/profile_wasm.mjs` | [4](docs/FINDINGS.md#4-wasm-cpu-correct-but-unusable-one-missing-kernel) |
 
 ## Quick start
 
@@ -85,6 +142,14 @@ The workbench runs the prebuilt runtime in `vendor/` directly, so there is no bu
 offers the model card's sampling settings or greedy decoding, a thinking mode for Qwen3, Qwen3.5 and LFM3,
 **Verify output** (checks the first turn against the native reference), and a heap ribbon that should stay
 flat across turns.
+
+**Measure prefill + decode** runs the same fixed-prompt measurement that produced the figures above, and
+records the result next to this README's published number for that model. **Kernel** switches between
+`vendor/ort-custom` and the stock runtime in `node_modules`, which is how you reproduce the stock-against-
+custom comparison on your own hardware: measure one, change the selector, reload the page and measure again.
+A WASM runtime cannot be swapped inside a loaded page, so the reload is required; measurements persist in
+the browser across it. Stock is measured over 8 tokens rather than 128, because at about 0.2 tok/s a
+128-token decode would take ten minutes.
 
 ## Using it in your own app
 
@@ -115,19 +180,19 @@ Two things to get right:
 
 - **The kernel** is spliced into onnxruntime's `MatMulNBits` at the point where the WASM build would
   otherwise dequantize every weight to fp32. Native onnxruntime never reaches that path, because MLAS has a
-  quantized GEMM for every CPU family except WebAssembly. FINDINGS.md section 5.
+  quantized GEMM for every CPU family except WebAssembly. [FINDINGS 5](docs/FINDINGS.md#5-the-custom-build-the-wasm-cpu-path-becomes-usable).
 - **The converter** fixes packaging problems in the published exports. Qwen2.5's, Qwen3's and Llama 3.2's
   fp32 embedding, which onnxruntime also constant-folds into a second copy, becomes one shared 8-bit tensor
   for the embedding and the lm_head (Llama 3.2 3B: 3.17 to 2.16 GiB). Gemma 3's twice-stored tied
-  embedding is stored once, and Aion's fp16 graph moves to fp32. FINDINGS.md sections 1-2 and 10.
+  embedding is stored once, and Aion's fp16 graph moves to fp32. [FINDINGS 1](docs/FINDINGS.md#1-the-published-q4-model-does-not-fit-for-a-reason-unrelated-to-ort-web), [2](docs/FINDINGS.md#2-the-fix-one-shared-8-bit-tensor-for-embedding-and-lm_head) and [10](docs/FINDINGS.md#10-beyond-qwen-llama-32-gemma-3-lfm3-and-aion).
 - **Qwen3.5 and LFM3 are hybrids.** Many of their layers carry a fixed-size state instead of a growing KV
   cache: Gated DeltaNet linear attention in three of every four Qwen3.5 layers, short convolutions in half
   of LFM3's. The engine reads that layout from the session. The same fixed state is why a hybrid
   conversation cannot be trimmed, only cleared, while the attention-only models support `trimKV()` with
-  RoPE re-rotation (FINDINGS.md 6b, 10).
+  RoPE re-rotation ([FINDINGS 6b](docs/FINDINGS.md#6b-kv-cache-trimming-for-long-conversations), [10](docs/FINDINGS.md#10-beyond-qwen-llama-32-gemma-3-lfm3-and-aion)).
 - **Each family has its own chat format.** The engine recognises it from the tokenizer's special tokens.
   `bench/native_ref.py` renders each model's own chat template to check the format, and `bench/check_ref.mjs`
-  checks the engine produces the reference's prompts token for token (FINDINGS.md section 10).
+  checks the engine produces the reference's prompts token for token ([FINDINGS 10](docs/FINDINGS.md#10-beyond-qwen-llama-32-gemma-3-lfm3-and-aion)).
 
 ## Rebuilding the runtime
 
@@ -146,7 +211,7 @@ Some of the work behind the results above is kept out of this repository:
 
 - the conversion passes for the Qwen3.5 2B and 4B vision-language exports and the fp16 Qwen3.5 9B export;
 - the 64-bit (memory64) onnxruntime-web runtime that the 9B needs;
-- an MLAS-dispatch variant of the kernel (measured slower; FINDINGS.md 5b);
+- an MLAS-dispatch variant of the kernel (measured slower; [FINDINGS 5b](docs/FINDINGS.md#5b-the-mlas-dispatch-implemented-and-measurably-worse-here));
 - later work on decode speed at long context.
 
 The results are reported here as measured. Everything needed to reproduce every other row is included.
