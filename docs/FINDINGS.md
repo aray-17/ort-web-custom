@@ -745,13 +745,19 @@ The 2B and 4B prefill much more slowly than the 0.8B, and more slowly on WebGPU 
 
 ### The onnxruntime repository went missing
 
-`github.com/microsoft/onnxruntime`, releases included, has returned 404 since about 2026-11-18, with no
-statement from Microsoft at the time of writing. npm's `onnxruntime-web@1.30.0` and PyPI's wheels are
-unaffected, so running anything here is unaffected. Building the runtimes needs the source, so this
-repository carries it as a submodule, `third_party/onnxruntime/src`, of an unmodified mirror taken from a
-clone made before the outage. `custom/build_ort_wasm.sh` refuses any source whose `onnxruntime/` tree is not
-v1.30.0's (`4d6fa476…`, identical in upstream commit `f2c39fe2` and in the mirror). `ORT_REPO` points it at
-any other clone.
+`github.com/microsoft/onnxruntime`, releases included, returned 404 from about 2026-11-18 until 2026-12-05.
+npm's `onnxruntime-web@1.30.0` and PyPI's wheels were unaffected throughout, so running anything here was
+never affected. Building the runtimes needs the source, so during the outage this repository carried it as a
+submodule of a local mirror made from a clone taken before the outage.
+
+Upstream is reachable again and the submodule points at it, at tag `v1.30.0` (commit `f2c39fe2`). The
+mirror's `onnxruntime/` tree was `4d6fa476…`, identical to upstream's at that commit, which is how the
+switch back was verified. `custom/build_ort_wasm.sh` refuses any source whose `onnxruntime/` tree is not
+that one; `ORT_REPO` points it at any other clone.
+
+The episode is the argument for checking a *subtree* rather than a commit or a root tree: the commit SHA
+and root tree differed between upstream and every mirror, while `onnxruntime/` was identical in all of
+them.
 
 
 ## 10. Beyond Qwen: Llama 3.2, Gemma 3, LFM3 and Aion

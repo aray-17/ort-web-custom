@@ -245,9 +245,12 @@ The upstream-quality version:
 
 ## Getting the onnxruntime source
 
-`github.com/microsoft/onnxruntime` has returned 404 since about 2026-11-18, releases included, and as of
-this writing Microsoft has not said why. So the source is a submodule of this repository: an unmodified
-mirror of `v1.30.0`, taken from a clone made before the outage.
+The source is a submodule of this repository, `third_party/onnxruntime/src`, pointing at upstream
+`microsoft/onnxruntime` at tag `v1.30.0` (commit `f2c39fe2`).
+
+Upstream was unreachable from about 2026-11-18 to 2026-12-05, and this repository used a local mirror
+during that window. The submodule now points at upstream again; the tree checks below are what make the
+two interchangeable.
 
 ```sh
 git submodule update --init third_party/onnxruntime/src    # ~250 MB, once
@@ -256,11 +259,13 @@ custom/build_ort_wasm.sh custom
 
 The build script clones the submodule into `$WORK/onnxruntime` (default `../ort-build`) and patches that
 copy, so the submodule itself stays clean. Before building it checks that the `onnxruntime/` source tree is
-v1.30.0's (`4d6fa476bbec05aedbd15343ba7dd595ab410226`, the same in upstream commit `f2c39fe2` and in the
-mirror) and that the whole tree is either upstream's or the mirror's. It will not build anything else.
+v1.30.0's (`4d6fa476bbec05aedbd15343ba7dd595ab410226`, upstream commit `f2c39fe2`) and that the whole tree
+is upstream's. It will not build anything else. The `onnxruntime/` tree check is the durable one: it holds
+for upstream and for any faithful copy of the tag, whereas the whole-tree check is layout-sensitive, so a
+mirror that adds a file needs its root tree added to `ORT_TREES`.
 
-- `ORT_REPO=<url-or-path>` builds from any other clone that carries `v1.30.0`, upstream included once it is
-  back. In GitHub Actions, set the repository variable `ORT_REPO`.
+- `ORT_REPO=<url-or-path>` builds from any other clone that carries `v1.30.0`. In GitHub Actions, set the
+  repository variable `ORT_REPO`.
 - An existing checkout in `$WORK/onnxruntime` is used as is (it still has to pass the check).
 - Nothing else needs the source. `onnxruntime-web@1.30.0` on npm and the `onnxruntime` wheels on PyPI are
   unaffected, and the dependencies ORT's CMake fetches from other `microsoft/` repositories (GSL,

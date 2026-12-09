@@ -475,6 +475,45 @@ node bench/kernel_active.mjs --expect-active   # must print ACTIVE
 Also note the bare `import 'onnxruntime-web'` resolves to the deprecated JSEP build, which **rejects the
 8-bit lm_head** outright (`Only 2b and 4b quantization is supported for MatMulNBits op`).
 
+## Module API reference
+
+Everything `src/engine.mjs` exports. `createEngine` is the entry point and has its own section above
+([createEngine options](#createengine-options)); the rest are the helpers it is built from, exported
+because an app that drives decoding itself needs the same answers.
+
+**Engine**
+
+| Export | What it is |
+|---|---|
+| `createEngine(ort, tok, opts)` | builds a decode engine over an ORT session. See [createEngine options](#createengine-options). |
+
+**Prompting and sampling**
+
+| Export | What it is |
+|---|---|
+| `chatFormat(tok, { config, hybrid, system, thinking, date })` | renders a turn in the model family's chat format, recognised by special tokens rather than by `model_type` (some exports mislabel it). |
+| `GREEDY` | frozen greedy settings: `temperature 0, topK 20, topP 1, presencePenalty 0`. |
+| `RECOMMENDED_SAMPLING` | the model cards' own settings per family, split `thinking` / `instruct`. Qwen3's card warns that greedy decoding in thinking mode can produce endless repetition, so prefer this over `GREEDY` for thinking models. |
+| `makePicker(s = GREEDY)` | builds a token picker from a sampling config: temperature, top-k, top-p, presence penalty, optional seed for reproducibility. |
+
+**Context and cache**
+
+| Export | What it is |
+|---|---|
+| `DEFAULT_MAX_CONTEXT` | `4096`. |
+| `cacheNames(numLayers, layerTypes)` | the cache tensor names a session expects. Pass `config.json`'s `layer_types` for hybrid models so linear-attention layers get `past_conv.N` / `past_recurrent.N` instead of KV names; without it every layer is treated as full attention. |
+| `kvBytesPerToken(nLayers, kvHeads, headDim)` | KV bytes per token of context, for sizing a budget before a session exists. A live engine reports its own figure from the real shapes — prefer that. |
+| `KV_BYTES_PER_TOKEN` | `kvBytesPerToken()` at Qwen2.5's shape (57,344). Kept for existing callers; new code should call the function with the model's own numbers. |
+| `ropeTables(cfg, numLayers, headDim, fallbackTheta)` | per-layer RoPE sin/cos tables, which is what makes KV trimming re-rotate correctly. |
+
+**Heap measurement**
+
+| Export | What it is |
+|---|---|
+| `hookWasmMemory()` | wraps `WebAssembly.Memory` and `instantiate*` so allocated memories can be found. **Call it before the runtime loads** — it cannot see memories created earlier. |
+| `wasmMems` | the array those hooks collect. |
+| `heapMB()` | the largest WASM heap seen, in MiB. `0` if `hookWasmMemory()` was never called, which is the usual reason this reads zero. |
+
 ## Does this work for other models?
 
 The speed and memory wins are **general**. The glue around them is **model-specific**. Neither has anything

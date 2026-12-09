@@ -14,14 +14,24 @@ licensed under the MIT License:
     these binaries.
   - custom/ort-v1.30.0-wasm-matmulnbits.patch contains context lines from
     ONNX Runtime source, which remain under the MIT License.
-  - third_party/onnxruntime/src is a git submodule pointing at an unmodified
-    mirror of the ONNX Runtime v1.30.0 source. It is not part of this
-    repository's contents and keeps its own MIT licence.
+  - third_party/onnxruntime/src is a git submodule pointing at upstream
+    microsoft/onnxruntime at tag v1.30.0. It is not part of this repository's
+    contents and keeps its own MIT licence.
 
 "ONNX Runtime" and "Aion" are trademarks of Microsoft Corporation, "Qwen" of
 Alibaba Cloud, "Gemma" of Google LLC, "Llama" of Meta Platforms, Inc., and
 "LFM" of Liquid AI, Inc. This project is not affiliated with or endorsed by
 any of them.
 
-No model weights are included. The models this project converts are
-downloaded from their publishers and remain under their own licences.
+No model weights are included, and none are redistributed. The converter
+downloads each model from its publisher at run time. This is enforced, not
+just stated: .gitignore excludes every weight artefact (model/, model-*/,
+cache/, *.onnx, *.onnx_data), so none can be committed.
+
+The converter's output is a MODIFIED derivative of the original model: 4-bit
+requantisation, fp16-to-fp32 widening, rotary-table trimming and lm_head
+unfolding. Such output remains under the original model's licence, NOT this
+repository's Apache 2.0 licence. It is not distributed here, and must not be
+attached to releases or bundled by tools/package.sh. Anyone who converts a
+model is responsible for that model's terms, which are listed per model in
+README.md.

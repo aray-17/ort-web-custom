@@ -56,9 +56,8 @@ custom/build_ort_wasm.sh custom                # ~20 min at --parallel 6 on an 8
 python3 bench/make_tiny_nbits.py && node bench/kernel_active.mjs --expect-active   # must print ACTIVE
 ```
 
-**The onnxruntime source.** `github.com/microsoft/onnxruntime` has returned 404 since about 2026-11-18,
-with no statement from Microsoft as of this writing, so the source is the submodule
-`third_party/onnxruntime/src`, an unmodified mirror of `v1.30.0`. The build script clones it, patches the
+**The onnxruntime source.** The source is the submodule `third_party/onnxruntime/src`, which points at
+upstream `microsoft/onnxruntime` at tag `v1.30.0`. The build script clones it, patches the
 copy, and refuses to build unless the `onnxruntime/` tree is v1.30.0's. `ORT_REPO` points it at any other
 clone; in CI, set the repository variable `ORT_REPO`. The npm package
 `onnxruntime-web@1.30.0` and the PyPI wheels are unaffected, so nothing but a rebuild needs the source.

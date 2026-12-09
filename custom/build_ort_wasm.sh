@@ -16,16 +16,17 @@ MODE=${1:-custom}
 shift || true
 EXTRA=("$@")
 TAG=v1.30.0
-# What v1.30.0 is, checked after clone so a mirror cannot silently substitute other code:
-#   - the onnxruntime/ source tree, which is identical in upstream and in the mirror;
-#   - the whole tree: upstream commit f2c39fe's, or the mirror's (which differs only by its MIRROR.md, a
-#     trimmed .gitmodules, and two upstream submodules stored as plain files).
+# What v1.30.0 is, checked after clone so no other source can be silently substituted:
+#   - the onnxruntime/ source tree, which is what the build actually compiles. This is the durable check:
+#     it is stable across upstream and any faithful copy of the tag.
+#   - the whole tree, upstream commit f2c39fe's. Add entries to ORT_TREES to accept another layout (a
+#     mirror that adds a file, say); the onnxruntime/ check above still has to pass.
 ORT_SRC_TREE=4d6fa476bbec05aedbd15343ba7dd595ab410226
-ORT_TREES="6b84a1b42d42b515460b1d502fe6d30b9b2964f8 57e52afe9f1347d2069ee3356f54ad44c3dc9172"
+ORT_TREES="6b84a1b42d42b515460b1d502fe6d30b9b2964f8"
 EMSDK_VERSION=${EMSDK_VERSION:-4.0.23}   # --emsdk_version default in build_args.py at v1.30.0
 REPO=$(cd "$(dirname "$0")/.." && pwd)
-# github.com/microsoft/onnxruntime has returned 404 since about 2026-11-18, with no statement from Microsoft,
-# so the default source is this repo's submodule of a mirror. Any clone that carries v1.30.0 also works.
+# The default source is this repo's submodule, which points at upstream microsoft/onnxruntime at the
+# v1.30.0 tag. Any clone that carries v1.30.0 also works.
 ORT_REPO=${ORT_REPO:-$REPO/third_party/onnxruntime/src}
 WORK=${WORK:-$REPO/../ort-build}
 ORT="$WORK/onnxruntime"
@@ -55,7 +56,7 @@ if [ ! -d "$ORT" ]; then
     git -C "$ORT" checkout --quiet --detach "$(git -C "$ORT_REPO" rev-parse HEAD)"
   elif ! git clone --depth 1 --branch "$TAG" "$ORT_REPO" "$ORT"; then
     echo "could not clone onnxruntime $TAG from $ORT_REPO" >&2
-    echo "Set ORT_REPO to a mirror or a local clone that has the $TAG tag (docs/CUSTOM_BUILD.md)." >&2
+    echo "Set ORT_REPO to a local clone or remote that has the $TAG tag (docs/CUSTOM_BUILD.md)." >&2
     exit 1
   fi
 fi

@@ -19,7 +19,7 @@ What is here:
   4-bit and 8-bit weights in place with WASM SIMD, with or without zero points, split across threads.
   It ships prebuilt in `vendor/`, so trying it needs no build.
 - **The onnxruntime build** (`custom/`): the patch, an anchor-checked applier, and a build script pinned
-  to the v1.30.0 source, which is included as a submodule because upstream's GitHub repository is offline.
+  to the v1.30.0 source, carried as a submodule of upstream `microsoft/onnxruntime` at that tag.
 - **A converter** (`tools/convert.py --model ...`) that fixes packaging faults in the published exports
   that keep them from fitting a browser.
 - **A small decode engine** (`src/engine.mjs`): cache carried across turns, hybrid models (Qwen3.5's linear
@@ -135,9 +135,9 @@ git submodule update --init third_party/onnxruntime/src   # onnxruntime v1.30.0 
 custom/build_ort_wasm.sh custom                           # ~20 min on an 8-core M1 Pro -> vendor/ort-custom/
 ```
 
-`github.com/microsoft/onnxruntime` has returned 404 since about 2026-11-18, so the source is a submodule of
-an unmodified mirror. The build script patches a copy of it, never the submodule, and refuses any source
-whose trees are not v1.30.0's. See [docs/CUSTOM_BUILD.md](docs/CUSTOM_BUILD.md).
+The source is the submodule `third_party/onnxruntime/src`, which points at upstream
+`microsoft/onnxruntime` at tag `v1.30.0`. The build script patches a copy of it, never the submodule, and
+refuses any source whose trees are not v1.30.0's. See [docs/CUSTOM_BUILD.md](docs/CUSTOM_BUILD.md).
 
 ## What is not in this repository
 
@@ -190,3 +190,9 @@ own licence. Qwen3.5, Qwen3 and Qwen2.5 1.5B are Apache 2.0, and Aion is MIT. Th
 licences, so read them before using those models: **Qwen2.5 Coder 3B** is under Qwen's own licence,
 **Gemma 3** under Google's Gemma Terms of Use, **Llama 3.2** under the Llama 3.2 Community License and its
 Acceptable Use Policy, and **LFM3** under Liquid AI's LFM Open License v1.0.
+
+Nothing here ships weights, and converter output is not redistributed either. That output is a *modified*
+derivative of the original model (4-bit requantisation, fp16-to-fp32 widening, rotary-table trimming,
+`lm_head` unfolding), so it stays under that model's licence rather than this repository's Apache 2.0.
+`.gitignore` keeps weight artefacts out of commits, and they are excluded from release assets and
+`tools/package.sh` bundles. If you convert a model, its terms are yours to honour.

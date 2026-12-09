@@ -15,11 +15,11 @@ on:
 env:
   EMSDK_VERSION: '4.0.23'   # matches --emsdk_version default in onnxruntime v1.30.0 build_args.py
   ORT_TAG: 'v1.30.0'
-  ORT_SRC_TREE: '4d6fa476bbec05aedbd15343ba7dd595ab410226'   # onnxruntime/ at v1.30.0, upstream and mirror alike
-  # github.com/microsoft/onnxruntime has returned 404 since about 2026-11-18, so the source is the mirror this
-  # repo's submodule (third_party/onnxruntime/src) points at. Set the repository variable ORT_REPO to use
-  # another; build_ort_wasm.sh and the check below verify the source trees either way.
-  ORT_REPO: ${{ vars.ORT_REPO || format('https://github.com/{0}/onnxruntime-v1.30.0-mirror', github.repository_owner) }}
+  ORT_SRC_TREE: '4d6fa476bbec05aedbd15343ba7dd595ab410226'   # onnxruntime/ source tree at v1.30.0
+  # The source is upstream, which this repo's submodule (third_party/onnxruntime/src) points at. Set the
+  # repository variable ORT_REPO to use another clone; build_ort_wasm.sh and the check below verify the
+  # source trees either way, so no source can be silently substituted.
+  ORT_REPO: ${{ vars.ORT_REPO || 'https://github.com/microsoft/onnxruntime' }}
 
 jobs:
   kernel-test:
@@ -65,7 +65,7 @@ jobs:
           # An unreachable upstream is a warning, not a failure: the kernel test above is the hard gate,
           # and this check cannot fail because of anything in this repository.
           if ! git clone --filter=blob:none --no-checkout --depth 1 --branch "$ORT_TAG" "$ORT_REPO" /tmp/ort; then
-            echo "::warning::onnxruntime $ORT_TAG is not reachable at $ORT_REPO; patch-applies check skipped. Set the ORT_REPO repository variable to a mirror."
+            echo "::warning::onnxruntime $ORT_TAG is not reachable at $ORT_REPO; patch-applies check skipped. Set the ORT_REPO repository variable to a reachable clone."
             exit 0
           fi
           cd /tmp/ort

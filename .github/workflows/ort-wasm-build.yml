@@ -59,8 +59,8 @@ jobs:
           sudo apt-get install -y ninja-build ccache
           cmake --version && ninja --version && ccache --version | head -1
 
-      # The source is the submodule third_party/onnxruntime/src (a mirror of v1.30.0, since upstream's GitHub
-      # repository is offline). Cloned out to the build location so patching never touches the submodule;
+      # The source is the submodule third_party/onnxruntime/src (upstream microsoft/onnxruntime at
+      # v1.30.0). Cloned out to the build location so patching never touches the submodule;
       # build_ort_wasm.sh verifies the trees before building.
       - name: Fetch onnxruntime ${{ env.ORT_TAG }} (submodule)
         run: |
