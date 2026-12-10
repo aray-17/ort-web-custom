@@ -95,9 +95,11 @@ at one thread ([FINDINGS 5](docs/FINDINGS.md#5-the-custom-build-the-wasm-cpu-pat
 | `lm_head` alone | 980 ms | **30 ms** (33x) |
 | Heap growth on the first decode step | about +890 MB | **0 MB** |
 
-The ~100x in the opening paragraph is the end-to-end figure a user actually gets: 0.20 tok/s on stock at one
-thread against 20.8 tok/s on the custom build at six. It therefore bundles the kernel's gain with threading,
-which the 27x above isolates. Both are real; they answer different questions.
+A third figure is worth keeping separate from both. End to end, what a user actually feels is 0.20 tok/s on
+stock at one thread against 20.8 tok/s on the custom build at six &mdash; about 100x. That bundles the
+kernel's gain with threading, which is why the opening leads with the equal-thread comparison instead, and
+why the 27x above isolates the kernel at a single thread. All three are real; they answer different
+questions.
 
 **Every architecture gains, which is the point.** The kernel was written against Qwen and the obvious
 worry is that it was tuned for it. `bench/speed_matrix_all.sh` measures prefill and decode for every

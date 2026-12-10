@@ -12,8 +12,9 @@ version: "0.1.0"
 abstract: >-
   A WASM SIMD MatMulNBits kernel for onnxruntime-web 1.30, a decode engine, a model converter and
   correctness gates that run small language models (Aion, Gemma 3, LFM3, Llama 3.2, Qwen) on the CPU in
-  the browser. On Qwen2.5 1.5B, decoding goes from 0.20 to 20.8 tokens/s with output matching native
-  onnxruntime.
+  the browser. Against stock onnxruntime-web on the same hardware at the same thread count, decoding is
+  6.8x to 15.3x faster across nine models and five architectures (median 10.7x), with output matching
+  native onnxruntime token for token.
 keywords:
   - webassembly
   - wasm-simd
