@@ -903,6 +903,15 @@ they must agree to rounding:
 | Qwen3 1.7B, Qwen2.5 1.5B | 1.0e-7, 9.6e-8 |
 | Gemma 3 270M with its sliding base deliberately set to 1,000,000 | 0.42 (FAIL) |
 
+That last row is the control, and it is now a mode rather than a hand edit: `bench/kv_trim.mjs <model>
+--negative` rebuilds the engine with a RoPE base that is wrong on purpose and requires the rotation check
+to fail. It reproduces the 0.42 above, and it is the thing to run before trusting a `--rotation` pass on a
+schedule nobody has checked before -- a comparison that cannot discriminate passes just as readily as a
+correct one. Where a model has per-layer-type bases the spoiler gives the sliding layers the global base,
+which is the realistic mistake; where there is a single base it is divided by 100, since `inv[0]` is 1
+whatever theta is and *raising* theta shrinks the very angles that ought to diverge. Measured: 424x the
+check's own 1e-3 bar on Gemma 3 270M, 687x on Llama 3.2 1B, 46x on Qwen2.5 1.5B.
+
 Three models refuse to trim, and `trimBlocked` distinguishes them, because the reasons are not the same
 kind of limit. Qwen3.5 carries a Gated DeltaNet accumulator (`past_recurrent.N`, `[1, 16, 128, 128]`) with
 no sequence axis: there is nothing to slice, and no implementation effort changes that. Aion's

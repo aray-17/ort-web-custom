@@ -16,6 +16,7 @@ Every change has to keep these passing. They are cheap; run the ones your change
 | `src/engine.mjs` sampling | `node bench/sampler_test.mjs` | prints `sampler ok` |
 | engine, converter, a model | `THREADS=6 node bench/check_ref.mjs model-qwen3.5-0.8b refs/qwen3.5-0.8b.json` | `PASS`: the chat format reproduces the reference's prompts, and top-1 agreement with native onnxruntime is >= 0.95 overall and >= 0.8 in every later turn |
 | KV trimming, RoPE | `node bench/kv_trim.mjs <model> --rotation` | `ok`: re-rotated layer-0 keys match a fresh prefill, or `n/a` with the reason the model cannot be trimmed |
+| a RoPE schedule in `ropeTables()` | `node bench/kv_trim.mjs <model> --negative`, then `--rotation` | the negative run FAILS the check (proving it discriminates), then the real run passes |
 | KV trimming, every model | `bench/kv_trim_all.sh > bench/kv_trim.jsonl` | six models trim and three refuse, each with the same reason as before |
 | `src/engine.mjs` exports or signatures | `bench/types_check.sh` | `types_check: ok`: the declarations match the live module, compile under `--strict`, and still reject every deliberate misuse |
 | the kernel (`custom/`) | `python3 bench/make_tiny_nbits.py && node bench/kernel_active.mjs --expect-active`, then the check_ref line | `ACTIVE`, then `PASS` |

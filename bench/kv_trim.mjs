@@ -2,6 +2,11 @@
 //
 // Three checks, in increasing severity, after a check of the re-rotation itself:
 //
+//   negative  The same check against a deliberately wrong RoPE base, which must FAIL. Without this, a
+//             rotation check that cannot discriminate -- one comparing something against itself -- passes
+//             just as happily as a correct one. `--negative` is therefore how you trust `--rotation`, and
+//             it is what to run first when adding a RoPE schedule of your own.
+//
 //   rotation  Prefill, trim, and compare the layer-0 keys with a fresh prefill of exactly the kept tokens.
 //             Layer-0 keys depend only on token and position, so the re-rotated cache must reproduce them
 //             to float rounding. This is what catches a wrong RoPE frequency (per-layer bases in Gemma 3,
@@ -16,7 +21,7 @@
 //   fluency   After a trim, does generation stay coherent, or collapse into repetition? Measured as the
 //             ratio of distinct 4-grams, which drops sharply when a model degenerates.
 //
-// Usage: THREADS=6 node bench/kv_trim.mjs [modelDir] [--rotation]
+// Usage: THREADS=6 node bench/kv_trim.mjs [modelDir] [--rotation | --negative]
 import fs from 'fs';
 import { hookWasmMemory, heapMB, createEngine } from '../src/engine.mjs';
 
@@ -28,6 +33,7 @@ ort.env.logLevel = 'error';
 const args = process.argv.slice(2);
 const dir = args.find(a => !a.startsWith('--')) || 'model';
 const rotationOnly = args.includes('--rotation');
+const negative = args.includes('--negative');
 const { Tokenizer } = await import('@huggingface/tokenizers');
 const tok = new Tokenizer(
   JSON.parse(fs.readFileSync(`${dir}/tokenizer.json`)),
@@ -66,6 +72,51 @@ function distinctNgramRatio(ids, n = 4) {
   const seen = new Set();
   for (let i = 0; i + n <= ids.length; i++) seen.add(ids.slice(i, i + n).join(','));
   return seen.size / (ids.length - n + 1);
+}
+
+/**
+ * The same config with a RoPE base that is wrong on purpose, for --negative.
+ *
+ * A model with per-layer-type bases (Gemma 3: 10,000 on sliding layers, 1,000,000 on global ones) is
+ * broken by giving the sliding layers the global base, which is the control recorded in FINDINGS 10 and
+ * the realistic mistake -- reading one base from config.json and using it everywhere. A model with a
+ * single flat base is broken by scaling it, since there is no second base to confuse it with.
+ */
+function wrongRope(cfg) {
+  const c = structuredClone(cfg);
+  const t = c.text_config ?? c;
+  const rp = t.rope_parameters;
+  if (rp && typeof rp === 'object' && rp.sliding_attention && rp.full_attention) {
+    rp.sliding_attention.rope_theta = rp.full_attention.rope_theta;
+    return { cfg: c, how: `sliding base set to the global ${rp.full_attention.rope_theta}` };
+  }
+  const base = rp?.rope_theta ?? t.rope_theta;
+  if (base == null) return null;
+  // Divided, not multiplied. inv[j] = theta^(-2j/headDim), so inv[0] is 1 whatever theta is and a larger
+  // theta shrinks every other frequency -- raising it makes the angles, and so the error, smaller. The
+  // wrong direction for a control that needs to be unmistakable.
+  const spoiled = base / 100;
+  if (rp?.rope_theta != null) rp.rope_theta = spoiled;
+  if (t.rope_theta != null) t.rope_theta = spoiled;
+  return { cfg: c, how: `base ${base} scaled to ${spoiled}` };
+}
+
+if (negative) {
+  const cfg = fs.existsSync(`${dir}/config.json`) ? JSON.parse(fs.readFileSync(`${dir}/config.json`)) : null;
+  const w = cfg && wrongRope(cfg);
+  if (!w) { console.log('negative  n/a (no RoPE base in config.json to spoil)'); process.exit(0); }
+  const e = await engine({ config: w.cfg });
+  if (!e.canTrim) { console.log(`negative  n/a (${e.trimBlocked})`); await e.dispose(); process.exit(0); }
+  const r = await rotationCheck(e);
+  await e.dispose();
+  // The check has to FAIL here, judged by its own bar (rel < 1e-3) rather than by a second threshold
+  // invented for this mode. Passing would mean --rotation is blind and proves nothing.
+  const discriminates = !r.ok;
+  console.log(`negative        ${w.how}`);
+  console.log(`                max rel err ${r.rel.toExponential(2)}, ${Math.round(r.rel / 1e-3)}x the ` +
+    `1e-3 bar -- ` + (discriminates ? 'the check correctly FAILS, so --rotation discriminates'
+                                    : 'PROBLEM: the check passed on a wrong base and proves nothing'));
+  process.exit(discriminates ? 0 : 1);
 }
 
 const eng = await engine();

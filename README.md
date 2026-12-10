@@ -442,6 +442,84 @@ Two things to get right:
 - **Serve with COOP/COEP headers**, or WASM threads fall back to one (about 4x slower). GitHub Pages cannot
   set them; a service-worker shim can.
 
+## Extending it
+
+This began as a Qwen project and now runs five families, so the extension points below are the ones that
+were actually used rather than ones imagined in advance. Three surfaces, in rising cost:
+
+| To add | Touch | Verify with |
+|---|---|---|
+| A RoPE variant — which is what decides whether a model can trim its KV cache | one branch in `ropeTables()` | `node bench/kv_trim.mjs <model> --rotation` |
+| A model family | a `chatFormat()` branch, the same branch in `bench/native_ref.py`, and a `tools/convert.py` preset only if that export has a packaging fault | `node bench/check_ref.mjs <model> refs/<model>.json` |
+| Your own C++ in the runtime | a `.cpp` in MLAS's `wasm_simd/` glob needs no cmake change; a JS-callable symbol needs two cmake anchors | `node bench/kernel_active.mjs`, after a rebuild |
+
+Everything else is read off the session rather than configured: which cache tensors exist, their shapes and
+dtype, whether the model wants `position_ids` or `num_logits_to_keep`, and the RoPE layout. That was not
+free — going from one family to five cost +180/-63 lines in `src/engine.mjs`, which is where hybrid cache
+layouts, session-derived shapes and `ropeTables()` came from. What it bought is that the model-specific
+surface is now the three rows above rather than the decode loop. `src/engine.d.mts` declares the whole
+surface, so an editor can tell you what an extension has to return.
+
+### A worked example: teaching it a RoPE variant
+
+`ropeTables()` has the clearest contract in the codebase. Per attention layer it returns the inverse
+frequencies to rotate by — or the reason it cannot, which is a value and not an exception:
+
+```ts
+ropeTables(cfg, numLayers, headDim, fallbackTheta?): { inv: Float64Array[] } | { reason: string }
+```
+
+A new schedule is one branch. This is the `llama3` one, which is what makes Llama 3.2 trimmable — it
+rescales the low frequencies and interpolates across a band, reading the parameters from `config.json`:
+
+```js
+if (type === 'llama3') {
+  const { factor, low_freq_factor: lo, high_freq_factor: hi, original_max_position_embeddings: orig } = p;
+  const loWave = orig / lo, hiWave = orig / hi;
+  for (let j = 0; j < half; j++) {
+    const wave = 2 * Math.PI / inv[j];
+    if (wave > loWave) inv[j] /= factor;                       // long waves: pure interpolation
+    else if (wave >= hiWave) {                                 // the band between: blend
+      const s = (orig / wave - lo) / (hi - lo);
+      inv[j] = (1 - s) * inv[j] / factor + s * inv[j];
+    }
+  }                                                            // short waves: left alone
+} else if (type !== 'default') {
+  return { reason: `layer ${i} uses ${type} RoPE scaling` };
+}
+```
+
+Then prove it, which takes one command. `--rotation` prefills, trims, and compares layer 0's keys against a
+fresh prefill of exactly the retained tokens — a real check, because layer-0 keys depend only on token and
+position, so the re-rotated cache has to reproduce them to rounding:
+
+```
+$ node bench/kv_trim.mjs model-llama-3.2-3b --rotation
+rotation        91 tokens -> 4+24, layer-0 keys vs fresh prefill: max rel err 1.24e-6 ok
+```
+
+Two variants are deliberately **not** implemented, and they are the obvious next extensions: YaRN, which is
+what stops Aion trimming, and partial rotary, which stops LFM3. Both schedules are deterministic, so both
+are addable; `bench/kv_trim_all.sh` would show a model move from refused to trimmable.
+
+**The refusal branch matters more than the arithmetic.** A wrong rotation does not throw — it returns
+plausible keys that are quietly scrambled, and surfaces as a model that has subtly lost the plot several
+turns later. That is why an unsupported schedule returns a `reason` instead of an approximation.
+
+It is also why `--rotation` has a companion that must fail. Run this first when adding a schedule, because
+a check that cannot discriminate passes exactly as happily as a correct one:
+
+```
+$ node bench/kv_trim.mjs model-gemma-3-270m --negative
+negative        sliding base set to the global 1000000
+                max rel err 4.24e-1, 424x the 1e-3 bar -- the check correctly FAILS, so --rotation discriminates
+```
+
+`--negative` rebuilds the engine with a RoPE base that is wrong on purpose — for Gemma 3 it gives the
+sliding layers the global base, which is the realistic mistake of reading one base from `config.json` and
+using it everywhere. So the two numbers bracket your work: a correct schedule lands near 1e-6, a wrong one
+near 1, and there is no quiet middle where it looks fine and is not.
+
 ## How it works, briefly
 
 - **The kernel** is spliced into onnxruntime's `MatMulNBits` at the point where the WASM build would
