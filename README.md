@@ -318,6 +318,7 @@ Every figure above is measured, and every one has a tool that reproduces it.
 | Flat heap across a conversation | `bench/reliability.py`, or watch the workbench ribbon | [6](docs/FINDINGS.md#6-reliability-over-a-long-conversation) |
 | KV-trim re-rotation correctness | `bench/kv_trim.mjs <model> --rotation` | [6b](docs/FINDINGS.md#6b-kv-cache-trimming-for-long-conversations) |
 | KV trimming across every model | `bench/kv_trim_all.sh` | [6b](docs/FINDINGS.md#6b-kv-cache-trimming-for-long-conversations) |
+| The declarations match the module | `bench/types_check.sh` | [module API reference](docs/INTEGRATE.md#module-api-reference) |
 | Per-operator kernel speedup | `custom/kernel_test.mjs` | [5](docs/FINDINGS.md#5-the-custom-build-the-wasm-cpu-path-becomes-usable) |
 | Whether the custom kernel is active | `bench/kernel_active.mjs`, or the workbench status line | [5](docs/FINDINGS.md#5-the-custom-build-the-wasm-cpu-path-becomes-usable) |
 | Whether conversion or the kernel changed the output | `bench/native_ref.py` on the original export, then `bench/check_ref.mjs` on the converted one; misses print their logit margin | the agreement column above |
@@ -496,6 +497,7 @@ The results are reported here as measured. Everything needed to reproduce every 
 
 ```
 src/engine.mjs            decode engine: cache across turns, hybrid models, sampling, thinking, KV trimming
+src/engine.d.mts          its TypeScript declarations, checked against the live object
 workbench/                index.html (UI) + worker.mjs (onnxruntime, tokenizer, engine in a Web Worker)
 tools/convert.py          model presets: download an export and make it browser-sized
 tools/shard_external.py   split weights into files a browser will fetch (< 2 GB each)

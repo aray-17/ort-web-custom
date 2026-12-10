@@ -529,6 +529,28 @@ Everything `src/engine.mjs` exports. `createEngine` is the entry point and has i
 ([createEngine options](#createengine-options)); the rest are the helpers it is built from, exported
 because an app that drives decoding itself needs the same answers.
 
+The module is plain ESM, but it ships `src/engine.d.mts` beside it, so this table has a checkable form.
+The name matters: TypeScript resolves `engine.mjs` to `engine.d.mts` specifically, and `engine.d.ts`
+would be ignored without a `types` entry pointing at it. `tools/package.sh` copies both into the bundle,
+so a consumer who imports `./engine.mjs` gets the types with no configuration.
+
+```ts
+import { createEngine, type Engine, type Family } from './engine.mjs';
+const eng: Engine = await createEngine(ort, tok, { model, data, ep: 'wasm', config });
+```
+
+The declarations are hand-written against the implementation rather than generated, which means they can
+drift. Two things hold them honest, both worth re-running after a change to the engine's surface: every
+export and every engine member is checked against the live object, and a file of deliberate misuses is
+compiled with `@ts-expect-error` on each, so a declaration that has quietly widened to `any` fails rather
+than passing silently. `ort` and `tok` are typed structurally, by the members the engine actually touches,
+so no dependency on onnxruntime-web's or `@huggingface/tokenizers`' own types is created -- passing the
+real modules satisfies them.
+
+`ropeTables` returns a discriminated union (`{ inv }` or `{ reason }`), so the compiler makes you narrow
+on `reason` before reading `inv`. That is deliberate: it is the extension point for a new RoPE variant,
+and the failure it guards against is silent.
+
 **Engine**
 
 | Export | What it is |

@@ -30,7 +30,9 @@ cp "$SRC_DIR"/ort-wasm-simd-threaded.{mjs,wasm} "$OUT/runtime/"
 # The runtime is compiled onnxruntime: its licence and third-party notices travel with the binary.
 cp "$REPO/vendor/ONNXRUNTIME-LICENSE" "$REPO/vendor/ThirdPartyNotices.txt" "$OUT/runtime/"
 cp "$REPO/LICENSE" "$REPO/NOTICE" "$OUT/"
-cp "$REPO/src/engine.mjs" "$OUT/"
+# The declarations travel with the module: TypeScript resolves engine.mjs to engine.d.mts, so a consumer
+# gets a checked API rather than `any` without configuring anything.
+cp "$REPO/src/engine.mjs" "$REPO/src/engine.d.mts" "$OUT/"
 cp "$REPO/bench/refcheck.mjs" "$OUT/tools/"
 
 # Without these the bundle is a runtime with nothing to run: the model is not shipped, so the consumer
@@ -68,6 +70,7 @@ artifact replaces that path: 20.8 tok/s at 6 threads with a flat 1,154 MB heap.
 
     runtime/ort-wasm-simd-threaded.{mjs,wasm}   the replacement CPU artifact
     engine.mjs                                  greedy decode, KV cache across turns, KV trimming
+    engine.d.mts                                its TypeScript declarations
     tools/convert.py                            fetch and convert a Qwen2.5 export
     tools/shard_external.py                     split weights a browser will not fetch in one piece
     tools/kernel_active.mjs                     assert the custom kernel is actually running
