@@ -148,16 +148,48 @@ teacher-forces three passages through both. Qwen2.5 1.5B against Coder 3B: mean 
 [FINDINGS 6d](docs/FINDINGS.md#6d-quality-qwen25-15b-against-qwen25-coder-3b) keeps the caveats, including that the 3B has *lower* top-1 on prose despite the
 better cross-entropy, which matters if you decode greedily.
 
-### Does the kernel change the answers?
+### Does the conversion or the kernel change the answers?
 
-No, and this is the measurement that makes the speed numbers worth anything: a kernel that changes the
-answers is not a faster kernel, it is a different model. Three pieces of evidence, in increasing strictness.
+No measurably, and this is the measurement that makes the speed numbers worth anything: a kernel that
+changes the answers is not a faster kernel, it is a different model. Both halves of the pipeline are in
+scope here, because a model is converted before it is run, and the conversion is the part that touches
+precision. See [the speed comparison](#head-to-head) for what the kernel buys, and
+[comparative evaluation](#comparative-evaluation) for how good the models are in the first place.
 
-**It reproduces native onnxruntime token for token when generating.** `bench/check_ref.mjs` teacher-forces
-a four-turn conversation recorded from native onnxruntime and scores top-1 agreement at every generated
-position: 114/114 on Qwen3.5 0.8B, 97/97 on Llama 3.2 3B, 85/85 on Gemma 3 270M, 84/84 on Gemma 3 1B. A
-kernel with a systematic numerical bias cannot match 114 consecutive argmaxes over a 150,000-token
-vocabulary.
+**What the conversion actually changes.** `tools/convert.py` has four modes, and only two of them can cost
+anything:
+
+| Mode | Models | What it does | Precision |
+|---|---|---|---|
+| `tie8` | Qwen2.5 1.5B, Qwen3 1.7B, Llama 3.2 1B and 3B | the fp32 embedding becomes one 8-bit block-quantized tensor, shared with `lm_head` | **lossy** |
+| `embed-only` | Qwen2.5 Coder 3B | quantizes the embedding; the `lm_head` is already 4-bit | **lossy** |
+| `keep` | Qwen3.5 0.8B, Gemma 3, LFM3 | shrinks the rotary tables, shares a tied embedding the export stored twice | lossless |
+| `fp32` | Aion 2.3B | widens an fp16 export to fp32 for the CPU kernel | precision *gained* |
+
+Grouped-query conversion is not among them: no model here has its attention rewritten.
+
+**The agreement gate measures conversion and kernel together, against the original.**
+`bench/native_ref.py` records a four-turn conversation from native onnxruntime running the *original,
+unconverted* export. `bench/check_ref.mjs` then teacher-forces the *converted* model through that exact
+token stream in the browser runtime. So agreement is a direct test of everything this repository does to a
+model: 114/114 on Qwen3.5 0.8B, 97/97 on Llama 3.2 3B, 85/85 on Gemma 3 270M, 84/84 on Gemma 3 1B, 32/32 on
+Qwen2.5 1.5B. A conversion that damaged a model, or a kernel with a systematic bias, could not match 114
+consecutive argmaxes over a 150,000-token vocabulary.
+
+**The few disagreements are decided by hundredths of a logit, and quantization is not what causes them.**
+Every miss is reported with the margin by which the reference's token lost:
+
+| Model | Mode | Agreement | Misses, with margin |
+|---|---|---|---|
+| Qwen3 1.7B | `tie8` (lossy) | 83/84 | one, in a haiku: ` broken` over ` beneath` by **0.029** |
+| LFM3 1.7B | `keep` (lossless) | 133/135 | two: ` and` over ` I` by **0.361**, ` soft` over ` to` by **0.023** |
+
+The lossy conversion produces *fewer* disagreements than the lossless one, which is the point: the misses
+do not track quantization, they track how open-ended the position is. Both of LFM3's and the single Qwen3
+miss fall in a haiku or an opening greeting, where many continuations are near-equally likely. Where the
+answer is determined, both models are exact &mdash; including the fourth turn, which asks for two facts
+planted in the first, and which both reproduce perfectly (16/16 and 30/30). Fact recall through a
+requantized embedding is unaffected.
 
 **It reproduces the stock runtime exactly.** `bench/evals_check.mjs` replays scored benchmark prompts
 through the WASM runtime. Run on the same slice through the custom kernel and through unmodified
@@ -183,6 +215,13 @@ to int8 on the CPU EP where the WASM path keeps fp32, and on a coin-flip that is
 
 So the honest claim is that quality is held **intact, not improved**: the kernel is numerically faithful to
 stock, and the browser-against-native gap is a property of the two runtimes that exists with or without it.
+
+What is *not* proven: agreement is measured over specific conversations, a few hundred positions per model.
+It shows that nothing is systematically broken, not that no near-tie anywhere ever flips. The multiple-choice
+result above is the honest illustration of that limit &mdash; where a model is near guessing, the last
+decimal decides, whichever runtime you use. Scoring the original export on the benchmarks and diffing it
+against the converted score would quantify the residue; on models this close to chance that difference would
+sit inside the noise, which is why the margins above are the better evidence.
 
 ### Comparative evaluation
 
@@ -280,6 +319,8 @@ Every figure above is measured, and every one has a tool that reproduces it.
 | KV-trim re-rotation correctness | `bench/kv_trim.mjs <model> --rotation` | [6b](docs/FINDINGS.md#6b-kv-cache-trimming-for-long-conversations) |
 | Per-operator kernel speedup | `custom/kernel_test.mjs` | [5](docs/FINDINGS.md#5-the-custom-build-the-wasm-cpu-path-becomes-usable) |
 | Whether the custom kernel is active | `bench/kernel_active.mjs`, or the workbench status line | [5](docs/FINDINGS.md#5-the-custom-build-the-wasm-cpu-path-becomes-usable) |
+| Whether conversion or the kernel changed the output | `bench/native_ref.py` on the original export, then `bench/check_ref.mjs` on the converted one; misses print their logit margin | the agreement column above |
+| Custom against stock, decode and prefill, every model | `THREADS=6 bench/speed_matrix_all.sh 128 8` | the head-to-head table, and `bench/speed_matrix.jsonl` |
 | Why the published export needed fixing | `tools/convert.py --model <name>` | [1](docs/FINDINGS.md#1-the-published-q4-model-does-not-fit-for-a-reason-unrelated-to-ort-web), [2](docs/FINDINGS.md#2-the-fix-one-shared-8-bit-tensor-for-embedding-and-lm_head) |
 | Why stock WASM is unusable | `bench/profile_wasm.mjs` | [4](docs/FINDINGS.md#4-wasm-cpu-correct-but-unusable-one-missing-kernel) |
 

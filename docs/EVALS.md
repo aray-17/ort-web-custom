@@ -90,3 +90,24 @@ comparison above was invalid for exactly this reason: both runs loaded the custo
 byte-identical results in identical time. Check with `custom/install.sh status` and undo with
 `custom/install.sh restore`. The workbench detects the same mistake by cross-checking the kernel's
 activation log line against the selected kernel.
+
+## Did the conversion cost anything? (measured 2026-12-09)
+
+`bench/native_ref.py` records its reference from the **original, unconverted** export, so the agreement
+scored by `bench/check_ref.mjs` covers the conversion and the kernel together rather than the kernel alone.
+Each miss prints the logit margin by which the reference's token lost:
+
+```
+Qwen3 1.7B  (tie8, lossy)     83/84   miss in a haiku: " broken" over " beneath", margin 0.029
+LFM3 1.7B   (keep, lossless)  133/135 " and" over " I" margin 0.361; " soft" over " to" margin 0.023
+```
+
+The lossy conversion disagrees less often than the lossless one. The misses track how open-ended the
+position is -- a haiku, an opening greeting -- not whether the embedding was requantized. Turn 4 of the
+reference asks for two facts planted in turn 1, and both models reproduce it exactly (16/16 and 30/30), so
+recall through a requantized embedding is intact.
+
+Limit: this is a few hundred positions per model. It demonstrates that nothing is systematically broken,
+not that no near-tie anywhere ever flips. Scoring the original export on the benchmarks and diffing against
+the converted score would quantify the residue, but on models near the chance floor that difference sits
+inside the noise, which is why the margins are the better evidence.
