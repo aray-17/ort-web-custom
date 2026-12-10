@@ -47,8 +47,8 @@ Two things are open, and neither blocks you:
 
 - **The 1.5B/3B comparison is indicative, not decisive** — three short passages, and the code passage does
   not discriminate at all. See "Which model to pick".
-- **KV trimming is implemented but only exercised on the 1.5B.** The mechanism should carry to the 3B's
-  36 layers and `GroupQueryAttention`, but it has not been run there.
+- **KV trimming is verified on all six models that support it**, and the three that do not refuse for
+  three different reasons. See "Long conversations, and trimming the KV cache".
 
 ## Does this help native (non-web) apps? No.
 
@@ -766,6 +766,13 @@ renumbered, which leaves the retained keys carrying the phase of where they used
 re-rotates them. RoPE rotations compose, so one constant-angle rotation moves the whole window exactly.
 Measured behaviour and the verification against the model's own rotary table are in FINDINGS.md section 6b.
 
+The crash itself is specific to exports that take `position_ids`, which here is only Qwen2.5 1.5B (and
+Qwen3 1.7B, which declares both). The other seven are `GroupQueryAttention` exports that take
+`input_ids` and `attention_mask` alone and derive position from the mask and the cache length internally,
+so renumbering happens by construction and there is no rotary Gather to run off the end. **The
+re-rotation is still required on all of them** -- the retained keys carry stale phase either way, and
+nothing throws if you skip it. Do not read "GQA export" as "trimming is free there".
+
 Consequences for you:
 
 - **fp32 KV only.** Re-rotation on a float16 cache would need conversion; `trimKV` throws instead of
@@ -773,8 +780,38 @@ Consequences for you:
 - **Trimming loses what was trimmed.** It degrades by forgetting, not by degenerating: after repeated
   trims, output stays fully fluent (distinct 4-gram ratio 1.000). If a fact must survive, keep it in the
   sink or restate it.
-- **Untested on the 3B.** It is 36 layers with `GroupQueryAttention`; the mechanism should carry, but it
-  has not been run.
+**Which models can trim, and why the rest cannot.** `bench/kv_trim_all.sh` runs the whole suite --
+re-rotation against a fresh prefill, a no-op trim, a real trim, recall with a no-trim control, and fluency
+after repeated trims -- on every converted model. Six pass; three refuse, and the three reasons are not
+the same kind of thing:
+
+| Model | Layers | KV heads x head dim | RoPE | Re-rotation vs fresh prefill |
+|---|---|---|---|---|
+| Qwen2.5 1.5B | 28 | 2 x 128 | default, 1e6 | 9.6e-8 |
+| Qwen3 1.7B | 28 | 8 x 128 | default, 1e6 | 1.0e-7 |
+| Llama 3.2 1B | 16 | 8 x 64 | `llama3` rescaled | 1.4e-6 |
+| Llama 3.2 3B | 28 | 8 x 128 | `llama3` rescaled | 1.2e-6 |
+| Gemma 3 270M | 18 | 1 x 256 | per-layer-type, 1e6 / 1e4 | 5.8e-7 |
+| Gemma 3 1B | 26 | 1 x 256 | per-layer-type, 1e6 / 1e4 | 1.2e-6 |
+
+All six held a no-op trim exactly, renumbered and continued generating after a real trim, and stayed
+fluent after repeated trims (distinct 4-gram ratio 1.000, except Llama 3.2 1B at 0.984). Recall after a
+trim varies with whether the fact survived in the sink, which is why the suite runs a no-trim control.
+
+| Refused | Reason | What kind of limit |
+|---|---|---|
+| Qwen3.5 0.8B | `past_recurrent.N` is `[1, 16, 128, 128]` -- a Gated DeltaNet accumulator with **no sequence axis**. There is no middle to drop, and trimming only the attention layers would leave 18 of 24 layers still carrying the influence of tokens at positions that no longer exist. | **Architectural.** Not fixable by better code. |
+| Aion 2.3B | `rope_type: "yarn"`. `ropeTables` implements the `default` and `llama3` schedules and refuses anything else rather than approximating it. | **Unimplemented.** YaRN's schedule is deterministic, so this one could be added. |
+| LFM3 1.7B | `partial_rotary_factor: 0.5` on its full-attention layers: only half of each head is rotated, so the split-half pairing the re-rotation assumes is wrong for it. | **Unimplemented.** Same as above. |
+
+The refusals are refusals and not approximations for one reason: **a wrong rotation does not fail.** It
+returns plausible-looking keys that are quietly scrambled, so the error surfaces as a model that has
+subtly lost the plot rather than as an exception. `bench/kv_trim.mjs` carries a negative control for
+exactly this -- Gemma 3 270M with its sliding base deliberately set wrong scores 0.42 instead of 5.8e-7.
+
+Worth knowing: LFM3 is a hybrid but its state is *not* the blocker. `past_conv.N` is `[1, 6, 2048]`
+(`conv_L_cache: 7`) -- six recent activations of a position-agnostic short convolution, every one of which
+survives any sane trim. If the partial-rotary case were implemented, LFM3 would trim.
 
 ## Two size limits that will surprise you
 
@@ -832,7 +869,9 @@ and serve `model.json` alongside. `src/engine.mjs` takes either a single `data` 
 - No leak on either path: 1,356 tokens over 16 turns at constant context, 0 MB drift.
 - The kernel generalises to other architectures' shapes (Llama / Mistral / Phi dimensions, block 32–256,
   4 and 8 bit, with and without zero points).
-- KV trimming with position renumbering and re-rotation, staying fluent after repeated trims.
+- KV trimming with position renumbering and re-rotation, on all six models whose RoPE the re-rotation
+  reproduces -- 16 to 28 layers, 1 to 8 KV heads, head dim 64 to 256 -- staying fluent after repeated
+  trims. The other three refuse, for three different reasons.
 - An MLAS WASM QNBit dispatch, built and measured slower here (not published).
 
 **Deliberately not done:**
@@ -853,7 +892,6 @@ and serve `model.json` alongside. `src/engine.mjs` takes either a single `data` 
 | Models larger than 3B | Never tried. The 7B figure here is arithmetic. |
 | Non-Apple GPUs | Only an Apple `metal-3` adapter was used. |
 | Browsers with WebGPU but no JSPI | Could not construct one to test the fallback rationale. |
-| KV trimming on the 3B | Implemented and expected to carry, but only exercised on the 1.5B. |
 | 3B quality beyond 3 passages | Cross-entropy measured on three short texts, not a benchmark. |
 | Context beyond ~1,475 tokens | Longest measured run. The 4,096 cap is a budget, not a tested limit. |
 | Conversations beyond 20 turns | Longest measured run. |

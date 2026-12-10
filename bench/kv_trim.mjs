@@ -58,7 +58,7 @@ async function rotationCheck(e) {
   let maxAbs = 0, maxRef = 0;
   for (let i = 0; i < fresh.length; i++) { maxAbs = Math.max(maxAbs, Math.abs(trimmed[i] - fresh[i])); maxRef = Math.max(maxRef, Math.abs(fresh[i])); }
   const rel = maxAbs / maxRef, ok = trimmed.length === fresh.length && rel < 1e-3;
-  return { verdict: `${ids.length} tokens -> ${sink}+${recent}, layer-0 keys vs fresh prefill: max rel err ${rel.toExponential(2)} ${ok ? 'ok' : 'FAIL'}`, ok };
+  return { verdict: `${ids.length} tokens -> ${sink}+${recent}, layer-0 keys vs fresh prefill: max rel err ${rel.toExponential(2)} ${ok ? 'ok' : 'FAIL'}`, ok, rel };
 }
 
 function distinctNgramRatio(ids, n = 4) {
@@ -70,32 +70,61 @@ function distinctNgramRatio(ids, n = 4) {
 
 const eng = await engine();
 console.log(`loaded ${dir}, heap ${heapMB()} MB, threads ${ort.env.wasm.numThreads}\n`);
+// One RESULT line per model, for bench/kv_trim_all.sh. Shape and dtype come off the session rather than
+// config.json, because the session is what trimKV actually has to slice.
+// The first KV tensor, which is not always layer 0: a hybrid's early layers are linear attention or
+// convolution and carry no KV at all (Qwen3.5's first full-attention layer is 3, LFM3's is 2). Reported
+// for refused models too -- the shape is a fact about the model either way.
+let kv0 = null;
+for (let i = 0; i < eng.layers && !kv0; i++) kv0 = eng.cacheTensor(`past_key_values.${i}.key`) ?? null;
+const res = { model: dir, layers: eng.layers, hybrid: eng.hybrid, kvDtype: eng.kvDtype,
+              kvHeads: kv0?.dims[1] ?? null, headDim: kv0?.dims[3] ?? null,
+              canTrim: eng.canTrim, trimBlocked: eng.trimBlocked };
+const emit = () => console.log(`RESULT ${JSON.stringify(res)}`);
 const rot = await rotationCheck(eng);
 console.log(`rotation        ${rot.verdict}`);
-if (rotationOnly) process.exit(rot.ok ? 0 : 1);
+res.rotationRelErr = rot.rel ?? null;
+if (rotationOnly) { emit(); process.exit(rot.ok ? 0 : 1); }
+
+// A model that cannot trim has nothing left to check: the remaining sections all call trimKV, which
+// refuses by design. Report the refusal as the result rather than crashing on it -- a model moving from
+// refused to trimmable (or the reverse) without the reason changing is itself a regression.
+if (!eng.canTrim) {
+  console.log(`\nno trim path    ${eng.trimBlocked}`);
+  console.log(`   -> sections 1-3 do not apply; reset() is the only way to continue past maxContext.`);
+  emit();
+  await eng.dispose();
+  process.exit(0);
+}
 
 // ---------------------------------------------------------------- 1. no-op trim
 // A window that already covers the whole cache must drop nothing and touch nothing.
+// The prompt is re-encoded with this model's own tokenizer rather than taken as ids: reference.json's
+// ids are Qwen's, and feeding them to a 128k-vocab Llama is an out-of-bounds Gather, not a test. For
+// Qwen the round-trip reproduces prompt_ids exactly, so the published 1.5B numbers are unchanged.
 const ref = JSON.parse(fs.readFileSync('refs/reference.json'));
+const promptIds = Array.from(tok.encode(ref.prompt, { add_special_tokens: false }).ids);
 eng.reset();
-await eng.step(ref.prompt_ids);
+await eng.step(promptIds);
 const before = eng.cacheLen;
 const droppedNoop = await eng.trimKV({ sink: 4096, recent: 4096 });
+const noopHeld = eng.cacheLen === before;
 console.log(`no-op trim      cache ${before} -> ${eng.cacheLen}, dropped ${droppedNoop} ` +
   `${droppedNoop === 0 && eng.cacheLen === before ? 'ok' : 'FAIL'}`);
 
 // A real trim: the cache must shrink, positions renumber, and generation must continue without the
 // rotary Gather going out of bounds (which is what an un-renumbered position_ids causes).
 eng.reset();
-await eng.step(ref.prompt_ids);
+await eng.step(promptIds);
 const dropped = await eng.trimKV({ sink: 4, recent: 8 });
 let continued = 'FAIL';
 try {
-  const g = await eng.generate([ref.prompt_ids[ref.prompt_ids.length - 1]], 8);
+  const g = await eng.generate([promptIds[promptIds.length - 1]], 8);
   continued = g.tokens.length === 8 ? 'ok' : 'FAIL';
 } catch (e) {
   continued = `FAIL (${String(e.message).slice(0, 70)})`;
 }
+const trimmedTo = eng.cacheLen;
 console.log(`real trim       cache ${before} -> ${eng.cacheLen} (dropped ${dropped}), ` +
   `ctx renumbered to ${eng.ctx}; generation after trim ${continued}`);
 
@@ -151,4 +180,10 @@ console.log(`\nfluency after trims  cache ${e3.cacheLen}, distinct 4-gram ratio 
 console.log(`   ${tok.decode(lastIds).replace(/\n/g, ' ').slice(0, 160)}`);
 
 console.log(`\nfinal heap ${heapMB()} MB`);
+// Read from values captured while the engine was live: eng was disposed before the recall runs below.
+Object.assign(res, { noopHeld: droppedNoop === 0 && noopHeld, prefill: before, trimmedTo,
+                     generatedAfterTrim: continued === 'ok', fluency: Number(ratio.toFixed(3)),
+                     recalledControl: hit(noTrim.text), recalledTrimmed: hit(withTrim.text),
+                     heapMB: heapMB() });
+emit();
 process.exit(rot.ok && droppedNoop === 0 && continued === 'ok' && fluent ? 0 : 1);

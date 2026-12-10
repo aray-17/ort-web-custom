@@ -464,6 +464,33 @@ The control arm matters: a 1.5B model sometimes fails recall with a *full* cache
 forgot" would be mistaken for "trimming broke it". Trimming degrades by losing what was trimmed, which is
 the intended behaviour, rather than by degenerating.
 
+### Every model, not just the one it was written against
+
+`bench/kv_trim_all.sh` runs the whole suite on each converted model and writes one JSON line per model
+(`bench/kv_trim.jsonl`). The shapes vary more than the 1.5B suggests -- 16 to 28 layers, 1 to 8 KV heads,
+head dim 64 to 256 -- and the suite reads all of them off the session rather than from `config.json`,
+because the session is what `trimKV` has to slice.
+
+| Model | Layers | KV heads x head dim | No-op held | Generated after trim | Fluency |
+|---|---|---|---|---|---|
+| Qwen2.5 1.5B | 28 | 2 x 128 | yes | yes | 1.000 |
+| Qwen3 1.7B | 28 | 8 x 128 | yes | yes | 1.000 |
+| Llama 3.2 1B | 16 | 8 x 64 | yes | yes | 0.984 |
+| Llama 3.2 3B | 28 | 8 x 128 | yes | yes | 1.000 |
+| Gemma 3 270M | 18 | 1 x 256 | yes | yes | 1.000 |
+| Gemma 3 1B | 26 | 1 x 256 | yes | yes | 1.000 |
+
+Recall after a trim is the one result that does not generalise, and it should not be read as a pass/fail:
+Qwen3 1.7B and Gemma 3 270M still answered correctly after trimming while the others did not, which
+tracks how much of the planted fact fell inside the 32-token sink rather than anything about the
+mechanism. What is uniform is that no model degenerated and every model kept generating after a trim.
+
+One portability note, since it is the kind of thing that makes a cross-model suite quietly meaningless:
+the suite's prompt is re-encoded with each model's own tokenizer rather than reused as token ids.
+`refs/reference.json` holds Qwen ids, and feeding those to a 128k-vocabulary Llama is an out-of-bounds
+Gather rather than a test. For Qwen the round-trip reproduces `prompt_ids` exactly, so the 1.5B numbers
+above are unchanged by that.
+
 `createEngine` also gained `dispose()`. Each session owns ~1.15 GB of weights inside a 4 GiB address space,
 so holding two is tight and three reliably throws `std::bad_alloc` -- which is exactly how the first
 version of the trim test died.
@@ -876,6 +903,17 @@ they must agree to rounding:
 | Qwen3 1.7B, Qwen2.5 1.5B | 1.0e-7, 9.6e-8 |
 | Gemma 3 270M with its sliding base deliberately set to 1,000,000 | 0.42 (FAIL) |
 
-Aion's full-attention layers use YaRN, which this re-rotation does not reproduce, so Aion refuses to trim
-(`trimBlocked` says why) along with the hybrids, Qwen3.5 and LFM3. Layer 0 covers only one RoPE base per
-model; the global layers use the same code with a different base.
+Three models refuse to trim, and `trimBlocked` distinguishes them, because the reasons are not the same
+kind of limit. Qwen3.5 carries a Gated DeltaNet accumulator (`past_recurrent.N`, `[1, 16, 128, 128]`) with
+no sequence axis: there is nothing to slice, and no implementation effort changes that. Aion's
+full-attention layers use YaRN and LFM3's use `partial_rotary_factor: 0.5`, neither of which this
+re-rotation reproduces -- both are limits of `ropeTables`, not of the method, and both schedules are
+deterministic enough to add.
+
+LFM3 is worth separating from Qwen3.5 explicitly, because being a hybrid is not what blocks it. Its state
+is `past_conv.N`, `[1, 6, 2048]` for `conv_L_cache: 7` -- six recent activations of a position-agnostic
+short convolution, all of which survive any sane trim. The engine therefore refuses only for an unbounded
+accumulator and lets a conv-only hybrid be judged on its RoPE like any other model, which is how LFM3
+comes to report the reason that is actually true of it.
+
+Layer 0 covers only one RoPE base per model; the global layers use the same code with a different base.

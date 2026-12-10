@@ -345,7 +345,7 @@ worker.onmessage = ({ data: m }) => {
     // and the controls can change while a load is in flight.
     window.modelName = [...$('model').options].find(o => o.value === m.modelBase)?.dataset.name ?? m.modelBase;
     window.thinkingOn = m.thinking;
-    status(`Loaded ${window.modelName} on ${m.ep}${m.canTrim === false ? ` (${m.hybrid ? 'hybrid: ' : ''}context cannot be trimmed, only cleared)` : ''}.`); sample(m.heap);
+    status(`Loaded ${window.modelName} on ${m.ep}${m.canTrim === false ? ` (context cannot be trimmed, only cleared: ${m.trimBlocked})` : ''}.`); sample(m.heap);
   }
   if (m.type === 'token') {
     if (!cur) {

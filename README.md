@@ -317,6 +317,7 @@ Every figure above is measured, and every one has a tool that reproduces it.
 | Quality, two Qwen models, cross-entropy | `bench/compare_models.mjs` | [6d](docs/FINDINGS.md#6d-quality-qwen25-15b-against-qwen25-coder-3b) |
 | Flat heap across a conversation | `bench/reliability.py`, or watch the workbench ribbon | [6](docs/FINDINGS.md#6-reliability-over-a-long-conversation) |
 | KV-trim re-rotation correctness | `bench/kv_trim.mjs <model> --rotation` | [6b](docs/FINDINGS.md#6b-kv-cache-trimming-for-long-conversations) |
+| KV trimming across every model | `bench/kv_trim_all.sh` | [6b](docs/FINDINGS.md#6b-kv-cache-trimming-for-long-conversations) |
 | Per-operator kernel speedup | `custom/kernel_test.mjs` | [5](docs/FINDINGS.md#5-the-custom-build-the-wasm-cpu-path-becomes-usable) |
 | Whether the custom kernel is active | `bench/kernel_active.mjs`, or the workbench status line | [5](docs/FINDINGS.md#5-the-custom-build-the-wasm-cpu-path-becomes-usable) |
 | Whether conversion or the kernel changed the output | `bench/native_ref.py` on the original export, then `bench/check_ref.mjs` on the converted one; misses print their logit margin | the agreement column above |
@@ -451,9 +452,10 @@ Two things to get right:
   embedding is stored once, and Aion's fp16 graph moves to fp32. [FINDINGS 1](docs/FINDINGS.md#1-the-published-q4-model-does-not-fit-for-a-reason-unrelated-to-ort-web), [2](docs/FINDINGS.md#2-the-fix-one-shared-8-bit-tensor-for-embedding-and-lm_head) and [10](docs/FINDINGS.md#10-beyond-qwen-llama-32-gemma-3-lfm3-and-aion).
 - **Qwen3.5 and LFM3 are hybrids.** Many of their layers carry a fixed-size state instead of a growing KV
   cache: Gated DeltaNet linear attention in three of every four Qwen3.5 layers, short convolutions in half
-  of LFM3's. The engine reads that layout from the session. The same fixed state is why a hybrid
-  conversation cannot be trimmed, only cleared, while the attention-only models support `trimKV()` with
-  RoPE re-rotation ([FINDINGS 6b](docs/FINDINGS.md#6b-kv-cache-trimming-for-long-conversations), [10](docs/FINDINGS.md#10-beyond-qwen-llama-32-gemma-3-lfm3-and-aion)).
+  of LFM3's. The engine reads that layout from the session. Qwen3.5's state is also why its conversation
+  cannot be trimmed, only cleared: a Gated DeltaNet accumulator has no sequence axis to slice. LFM3's
+  short-convolution state does not have that problem -- it refuses for an unrelated reason, partial rotary
+  ([FINDINGS 6b](docs/FINDINGS.md#6b-kv-cache-trimming-for-long-conversations), [10](docs/FINDINGS.md#10-beyond-qwen-llama-32-gemma-3-lfm3-and-aion)).
 - **Each family has its own chat format.** The engine recognises it from the tokenizer's special tokens.
   `bench/native_ref.py` renders each model's own chat template to check the format, and `bench/check_ref.mjs`
   checks the engine produces the reference's prompts token for token ([FINDINGS 10](docs/FINDINGS.md#10-beyond-qwen-llama-32-gemma-3-lfm3-and-aion)).

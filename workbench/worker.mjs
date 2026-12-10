@@ -133,7 +133,8 @@ async function load({ ep = 'webgpu', bundle = 'ort.jspi.min.mjs', modelBase = '.
   const jsHeapMB = () => (performance.memory ? Math.round(performance.memory.usedJSHeapSize / 2 ** 20) : null);
   post('loaded', {
     ep, bundle, adapter, modelBase, runtime: runtime ?? null, numLayers: eng.layers, hybrid: eng.hybrid, kvBytesPerToken: eng.kvBytesPerToken,
-    canTrim: eng.canTrim, thinking: eng.thinking, family: eng.family, threads: ort.env.wasm.numThreads, streamed, kernelActive,
+    canTrim: eng.canTrim, trimBlocked: eng.trimBlocked, thinking: eng.thinking, family: eng.family,
+    threads: ort.env.wasm.numThreads, streamed, kernelActive,
     loadMs: eng.loadMs, heap: heapMB(), jsHeap: jsHeapMB(), dataMB,
   });
 }

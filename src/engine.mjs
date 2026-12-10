@@ -335,7 +335,16 @@ export async function createEngine(ort, tok, { model, data, ep, kvOnGpu = false,
   // KV trimming re-rotates retained keys, so it needs every attention layer's RoPE frequencies.
   const headDim = kvNames.length ? shapes[kvNames[0]][3] : 0;
   const kvLayers = kvNames.filter(nm => nm.endsWith('.key')).map(nm => +nm.match(/\.(\d+)\./)[1]);
-  const rope = hybrid ? { reason: 'its recurrent state summarises the whole context and cannot be sliced' }
+  // Not every hybrid is unsliceable, and the distinction is the state's shape. An unbounded accumulator
+  // (Qwen3.5's past_recurrent, [1, 16, 128, 128] -- Gated DeltaNet) folds every token it has seen into a
+  // fixed matrix with no sequence axis: there is no middle to drop, and trimming only the attention
+  // layers would leave the two halves of the model disagreeing about what the context is. A short
+  // convolution state (LFM3's past_conv, [1, 6, 2048] for conv_L_cache 7) is the opposite: six recent
+  // activations, position-agnostic, and every token it covers survives any sane trim. So refuse only for
+  // an accumulator, and let a conv-only hybrid be judged on its RoPE like any other model -- LFM3 is
+  // still refused, but for the reason that is actually true of it (partial rotary).
+  const accumulates = recurrentNames.some(nm => !nm.startsWith('past_conv.'));
+  const rope = accumulates ? { reason: 'its recurrent state summarises the whole context and cannot be sliced' }
     : ropeTables(cfg, Math.max(numLayers, ...kvLayers.map(i => i + 1)), headDim, ropeTheta);
   const trimBlocked = rope.reason ?? null;
   if (trimBlocked && autoTrim) {
@@ -417,9 +426,11 @@ export async function createEngine(ort, tok, { model, data, ep, kvOnGpu = false,
    * entries keep positions 0..sink-1 and need no rotation at all. bench/kv_trim.mjs checks the result
    * against a fresh prefill at layer 0, whose keys depend only on token and position.
    *
-   * Returns the number of entries dropped. Not available for hybrid models (their conv / linear-attention
-   * state is a running summary of every token, so there is nothing to cut) or for RoPE variants
-   * ropeTables does not reproduce exactly (YaRN, partial rotary).
+   * Returns the number of entries dropped. Refused in two cases, for different reasons: a model carrying
+   * an unbounded recurrent state (Qwen3.5's past_recurrent), where there is nothing to cut because the
+   * state has no sequence axis, and a RoPE variant ropeTables does not reproduce exactly (YaRN, partial
+   * rotary), where the rotation would be wrong and a wrong rotation does not fail -- it quietly scrambles
+   * every retained key. The second is a limit of this implementation rather than of the method.
    */
   async function trimKV({ sink = sinkTokens, recent = recentTokens } = {}) {
     if (trimBlocked) throw new Error(`trimKV is not available for this model: ${trimBlocked}. Call reset() instead.`);
