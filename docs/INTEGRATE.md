@@ -475,6 +475,54 @@ node bench/kernel_active.mjs --expect-active   # must print ACTIVE
 Also note the bare `import 'onnxruntime-web'` resolves to the deprecated JSEP build, which **rejects the
 8-bit lm_head** outright (`Only 2b and 4b quantization is supported for MatMulNBits op`).
 
+## Tunables
+
+Everything an embedding project needs to vary, in one place. Nothing here is a compile-time choice: the
+address model, the runtime artifact, the model and the memory budget are all set by the caller, so a
+project built on this runtime configures it rather than forking it.
+
+**Runtime and address model** &mdash; `workbench/worker.mjs`'s `load`, or set directly on `ort.env` when
+driving `createEngine` yourself.
+
+| Knob | Default | What it selects |
+|---|---|---|
+| `ep` | `webgpu` | `wasm` for the CPU path with the custom kernel, or `webgpu`. |
+| `runtime` | `ort-custom` | Which prebuilt runtime under `vendor/` the WASM CPU path loads, **by directory name**. `ort-custom` is the wasm32 build shipped here. A build with a different address model or tuning is selected by naming its directory; the worker does not care which, so a 64-bit build drops in without changing this code. |
+| `wasmPaths` | `null` | `'installed'` uses `node_modules` instead of `vendor/` (note that `custom/install.sh` may have overwritten it). An explicit `{mjs, wasm}` pair overrides everything. |
+| `bundle` | `ort.jspi.min.mjs` | Which onnxruntime-web bundle to import. The CPU EP must run under a bundle that loads the CPU `.wasm` artifact, and `load` refuses the mismatch rather than silently running stock kernels. |
+| `threads` | auto | ORT's thread pool. `0` picks `hardwareConcurrency - 2`, capped at 8, because work handed to an efficiency core holds up the whole column split. |
+
+**Model**
+
+| Knob | Default | What it selects |
+|---|---|---|
+| `modelBase` | `../model` | The converted model directory. Model choice is a runtime input, not a build-time one, so a picker can switch models per device or per task. |
+| `config` | read from disk | `config.json`. Supplies the layer count and, for hybrids, `layer_types`, which decides the cache layout. |
+| `numLayers` | from `config` | Override when the config is absent or wrong. |
+
+**Memory and context** &mdash; the knobs that decide whether a long context fits.
+
+| Knob | Default | What it selects |
+|---|---|---|
+| `maxContext` | 4096 | Context ceiling. KV cost is `kvBytesPerToken` times this, and a live engine reports its own `kvBytesPerToken` from the real shapes. |
+| `autoTrim` | `false` | Trim the KV cache with per-layer RoPE re-rotation instead of refusing a full context. |
+| `trimAt` / `recentTokens` / `sinkTokens` | 90% / 75% / 32 | When trimming starts, how much recent context survives, and how many leading tokens are pinned. |
+| `kvDtype` | `auto` | `auto` reads the dtype off the session, so one engine serves an fp32 and an fp16 export; `float32` or `float16` force it. |
+| `kvOnGpu` | `false` | Keep the cache on the device under WebGPU. |
+| `keepLogits` | `false` | Return the full logit vector per step. Needed to diff against a reference; costs a copy per token. |
+
+**Generation**
+
+| Knob | Default | What it selects |
+|---|---|---|
+| `sampling` | `GREEDY` | Per call, or per engine. `RECOMMENDED_SAMPLING` carries the model cards' own settings. |
+| `thinking` | `false` | Reasoning before the answer, where the family supports it. |
+| `system`, `date` | none | System block, and the date templates that print one will use. |
+
+The one thing deliberately *not* tunable is which kernel services `MatMulNBits`: that is a property of the
+runtime artifact you point `runtime` at, and it is observable rather than configurable &mdash; the kernel
+announces itself in ORT's log, and `bench/kernel_active.mjs` checks for exactly that line.
+
 ## Module API reference
 
 Everything `src/engine.mjs` exports. `createEngine` is the entry point and has its own section above

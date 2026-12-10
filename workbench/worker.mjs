@@ -32,15 +32,21 @@ for (const level of ['warn', 'error', 'log']) {
 
 async function load({ ep = 'webgpu', bundle = 'ort.jspi.min.mjs', modelBase = '../model', threads = 0,
                       wasmPaths = null, numLayers, maxContext = 4096, autoTrim = false, thinking = false,
-                      refUrl = null, keep = false, keepLogits = false }) {
-  // 'wasm' is the CPU EP on the prebuilt runtime. Point ORT at vendor/ directly, so the workbench runs
-  // the custom kernel from a clean clone, without custom/install.sh rewriting node_modules. Pass
-  // wasmPaths: 'installed' to use node_modules instead.
-  const runtime = { wasm: 'ort-custom' }[ep];
-  if (runtime) {
+                      refUrl = null, keep = false, keepLogits = false,
+                      runtime = 'ort-custom', kvDtype = 'auto' }) {
+  // 'wasm' is the CPU EP on a prebuilt runtime under vendor/. Point ORT there directly, so the workbench
+  // runs the custom kernel from a clean clone without custom/install.sh rewriting node_modules.
+  //
+  // `runtime` names the directory, so the address model is a caller's choice rather than this file's:
+  // 'ort-custom' is the wasm32 build shipped here, and any other vendored build -- a 64-bit one, a
+  // differently tuned one -- is selected by name without forking this worker. wasmPaths: 'installed'
+  // uses node_modules, and an explicit {mjs, wasm} pair overrides all of it.
+  if (ep === 'wasm' && !runtime) throw new Error('the WASM CPU EP needs a runtime directory under vendor/');
+  const rt = ep === 'wasm' ? runtime : null;
+  if (rt) {
     ep = 'wasm';
     if (wasmPaths === null) {
-      const at = f => new URL(`../vendor/${runtime}/${f}`, import.meta.url).href;
+      const at = f => new URL(`../vendor/${rt}/${f}`, import.meta.url).href;
       wasmPaths = { mjs: at('ort-wasm-simd-threaded.mjs'), wasm: at('ort-wasm-simd-threaded.wasm') };
     }
   }
@@ -120,7 +126,7 @@ async function load({ ep = 'webgpu', bundle = 'ort.jspi.min.mjs', modelBase = '.
   const dataMB = Math.round(parts.reduce((n, p) => n + (p.size ?? p.byteLength), 0) / 2 ** 20);
   post('status', { msg: `Creating session on ${ep}` });
   eng = await createEngine(ort, tok, { model, data, ep, kvOnGpu: ep === 'webgpu', numLayers, config, maxContext,
-                                       autoTrim, thinking, keepLogits });
+                                       autoTrim, thinking, keepLogits, kvDtype });
   // Non-streamed loads hold the weights twice for the duration of session creation (once in this JS
   // Uint8Array, once inside the WASM heap). Drop our reference immediately so the JS copy can be collected;
   // heapMB() only sees WebAssembly.Memory, so jsHeapMB is reported alongside it to keep that cost visible.
