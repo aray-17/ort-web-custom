@@ -12,11 +12,15 @@ it.
 > **Status: research prototype, published as a reference.** It works and every number below is measured,
 > but it is not actively developed here and pull requests are not being merged. Issues are welcome.
 
-Stock onnxruntime-web cannot do this usefully on the CPU. It has no quantized matrix kernel for WebAssembly,
-so every 4-bit weight is expanded to fp32 on every call: **0.20 tokens/s** and a ~900 MB heap spike per
-token on Qwen2.5 1.5B. This repository adds a WASM SIMD `MatMulNBits` kernel to onnxruntime and takes the
-same model to **20.8 tokens/s with a flat heap**, about 100x, with output that matches native onnxruntime
-token for token.
+Stock onnxruntime-web cannot do this usefully on the CPU. It has no quantized matrix kernel for
+WebAssembly, so every 4-bit weight is expanded to fp32 on every call -- the whole model, once per token.
+This repository adds a WASM SIMD `MatMulNBits` kernel to onnxruntime.
+
+Against stock on the same machine and the same thread count, decoding gets **6.8x to 15.3x faster on every
+one of the nine models measured, across all five architectures** (median 10.7x), the per-token heap spike
+disappears, and the output still matches native onnxruntime token for token. Single-threaded, where the
+kernel is not sharing ORT's thread pool with stock's dequantize, the gap on Qwen2.5 1.5B is 0.20 to 5.39
+tokens/s, 27x.
 
 What is here:
 
@@ -94,6 +98,37 @@ at one thread ([FINDINGS 5](docs/FINDINGS.md#5-the-custom-build-the-wasm-cpu-pat
 The ~100x in the opening paragraph is the end-to-end figure a user actually gets: 0.20 tok/s on stock at one
 thread against 20.8 tok/s on the custom build at six. It therefore bundles the kernel's gain with threading,
 which the 27x above isolates. Both are real; they answer different questions.
+
+**Every architecture gains, which is the point.** The kernel was written against Qwen and the obvious
+worry is that it was tuned for it. `bench/speed_matrix_all.sh` measures prefill and decode for every
+converted model on both runtimes, six threads on each side, so the ratio is the kernel's:
+
+| Model | Decode, custom | Decode, stock | Speedup | Prefill, custom | Prefill, stock | Speedup |
+|---|---|---|---|---|---|---|
+| LFM3 1.7B | 18.74 | 1.223 | **15.3x** | 41.2 | 45.18 | 0.9x |
+| Llama 3.2 3B | 8.06 | 0.552 | **14.6x** | 19.1 | 17.09 | 1.1x |
+| Qwen2.5 1.5B | 15.60 | 1.191 | **13.1x** | 40.7 | 40.26 | 1.0x |
+| Llama 3.2 1B | 19.65 | 1.718 | **11.4x** | 47.8 | 54.60 | 0.9x |
+| Qwen3 1.7B | 13.27 | 1.236 | **10.7x** | 34.2 | 39.87 | 0.9x |
+| Aion 2.3B | 10.50 | 0.988 | **10.6x** | 30.4 | 27.71 | 1.1x |
+| Gemma 3 1B | 20.00 | 1.944 | **10.3x** | 58.5 | 59.29 | 1.0x |
+| Qwen3.5 0.8B | 19.18 | 2.402 | **8.0x** | 103.3 | 105.22 | 1.0x |
+| Gemma 3 270M | 45.57 | 6.681 | **6.8x** | 159.3 | 182.53 | 0.9x |
+
+Tokens per second, higher is better; 128-token prompt, 8 generated, six threads, M1 Pro. Reproduce with
+`THREADS=6 bench/speed_matrix_all.sh 128 8`. Every run records whether the kernel announced itself, and
+the stock side uses the npm originals rather than `node_modules`, which `custom/install.sh` may have
+overwritten.
+
+The Qwen models sit in the middle of the range, not at the top. The spread tracks how much of a model's
+decode step is quantized matrix multiply: Gemma 3 270M gains least because its body is small next to its
+262k-token embedding and the fixed per-step overhead, and LFM3 gains most.
+
+**Prefill is unchanged, and that is the expected result rather than a disappointment.** Stock pays its
+dequantize cost once per call, so a 128-token prompt amortises it over 128 rows and stock is already
+competitive. Decoding calls the same matrix with a single row, and stock expands the entire weight matrix
+to produce one token. The kernel's win is specifically the memory-bound M=1 case, which is also the case
+that decides whether a chat is usable.
 
 Per operator, `custom/kernel_test.mjs` measures the kernel against the fallback it replaces: 24.9x on
 `gate_proj`/`up_proj`, 26.6x on `down_proj`, 31.6x on the 8-bit `lm_head`. The workbench's **Kernel**
