@@ -1,11 +1,60 @@
 # Contributing
 
-This repository is a research prototype, published as a reference. Issues are welcome: bug reports,
-questions, and results on hardware it has not been measured on. **Pull requests are not being merged.**
-Forks are welcome under the licence.
+This repository is a research prototype and it is developed here. Issues and pull requests are both
+welcome: bug reports, questions, results on hardware this has never run on, a model family it does not
+yet handle, a RoPE schedule it refuses. Forks are welcome too, under the licence.
 
-This page is what you need before changing the engine, the converter or the ORT build in your own copy. The
-evidence behind every number in the README is in [docs/FINDINGS.md](docs/FINDINGS.md).
+One house rule, and it is the only unusual one: **a claim about speed or correctness arrives with the
+command that reproduces it.** Every number in the README has a tool next to it for that reason, and
+[docs/FINDINGS.md](docs/FINDINGS.md) carries the evidence behind each one. A patch that makes something
+faster is welcome; a patch that makes something faster *and* says which gate proves it did not change the
+answers is mergeable.
+
+## Setting up
+
+Node 22 and Python 3.12 are what CI uses. You do not need to build onnxruntime to work on most of this:
+`vendor/ort-custom/` is committed, so the engine, the converter, the workbench and every gate below run
+against the prebuilt runtime.
+
+```sh
+git clone --recurse-submodules https://github.com/aray-17/ort-web-custom
+cd ort-web-custom
+npm install                                      # onnxruntime-web 1.30.0, @huggingface/tokenizers
+pip install onnx numpy                           # what CI installs; enough for the converter and the gates
+python3 tools/convert.py --model gemma-3-270m    # the smallest model, ~290 MB converted
+node bench/kv_trim.mjs model-gemma-3-270m --rotation
+python3 serve.py                                 # then open http://localhost:8765/workbench/
+```
+
+The submodule is only needed to rebuild the runtime; `--recurse-submodules` is cheap to skip if you are
+not touching `custom/`. Two optional extras, both only for benches that are not in the default path:
+`pip install playwright psutil tokenizers` and `playwright install chromium` for the browser-driven checks
+(`bench/check_ref_browser.py`, `bench/headless.py`) and the heap-reliability runs (`bench/reliability.py`).
+
+Models are never committed and never redistributed &mdash; `.gitignore` enforces it. `tools/convert.py
+--list` shows every preset; the smallest is Gemma 3 270M and the largest needs 2.2 GB of RAM in the
+browser, so start small.
+
+## Sending a pull request
+
+1. Branch off `main`.
+2. Run the gates your change touches, from the table below. They are cheap, and they are the review:
+   a green gate is a much better argument than a description of why the change should work.
+3. Open the PR. `kernel` and `reference` run on pull requests, including from forks, so CI will repeat the
+   two cheapest gates for you &mdash; but not the ones that need a model or a browser, which is why step 2
+   is yours.
+4. Say what you measured and on what. "20.8 tok/s on an M1 Pro at 6 threads" is useful; "faster" is not,
+   because nobody can tell later whether it still is.
+
+Two things that will be asked of a change, so they are worth knowing before you write it. If it touches
+the kernel or the engine's numerics, the agreement gate has to still pass &mdash; this project's central
+claim is that the custom kernel does not change the output distribution, and that claim is only as good as
+the gate behind it. And if it adds a RoPE schedule, run `--negative` first: a rotation check that cannot
+discriminate passes exactly as happily as a correct one.
+
+New to the codebase and looking for somewhere to start: the README's
+[Extending it](README.md#extending-it) names the three seams and what each costs, and two RoPE schedules
+(YaRN, partial rotary) are unimplemented and would each unblock a real model &mdash; Aion and LFM3.
 
 ## The gates
 

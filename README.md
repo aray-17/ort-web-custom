@@ -9,8 +9,10 @@ the conversion and decode glue each architecture needs. Ten models from five fam
 recommendation. Which model suits a given device is a separate question from whether the runtime can carry
 it.
 
-> **Status: research prototype, published as a reference.** It works and every number below is measured,
-> but it is not actively developed here and pull requests are not being merged. Issues are welcome.
+> **Status: research prototype, actively developed here.** Every number below is measured, on the hardware
+> named beside it. Issues and pull requests are both welcome &mdash;
+> [CONTRIBUTING.md](CONTRIBUTING.md) has the setup, the gates a change has to keep passing, and the
+> gotchas that cost the most time to find.
 
 Stock onnxruntime-web cannot do this usefully on the CPU. It has no quantized matrix kernel for
 WebAssembly, so every 4-bit weight is expanded to fp32 on every call -- the whole model, once per token.
