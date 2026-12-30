@@ -28,7 +28,7 @@ python3 serve.py                                 # then open http://localhost:87
 
 The submodule is only needed to rebuild the runtime; `--recurse-submodules` is cheap to skip if you are
 not touching `custom/`. Two optional extras, both only for benches that are not in the default path:
-`pip install playwright psutil tokenizers` and `playwright install chromium` for the browser-driven checks
+`pip install playwright psutil 'tokenizers<1'` and `playwright install chromium` for the browser-driven checks
 (`bench/check_ref_browser.py`, `bench/headless.py`) and the heap-reliability runs (`bench/reliability.py`).
 
 Models are never committed and never redistributed &mdash; `.gitignore` enforces it. `tools/convert.py
@@ -93,7 +93,7 @@ Adding a model, in order:
    same one in `chat_format()` (`bench/native_ref.py`), written from the model's `chat_template`.
 3. `bench/native_ref.py`. With `pip install jinja2` it renders the model's own template and stops if the
    hand-written format differs. Add `--exact` if the export's MatMulNBits carry `accuracy_level=4` and the
-   comparison is noisy (FINDINGS.md section 10).
+   comparison is noisy (FINDINGS.md section 9).
 4. `bench/check_ref.mjs`, `bench/kv_trim.mjs --rotation`, then `bench/check_ref_browser.py --speed`.
 5. A workbench entry and a README row, with the measured numbers.
 

@@ -5,9 +5,7 @@ Run small language models entirely in the browser on [onnxruntime-web](https://w
 
 The work is the runtime, not any one model: a quantized matrix kernel that WebAssembly was missing, plus
 the conversion and decode glue each architecture needs. Ten models from five families run on it today
-&mdash; Aion, Gemma 3, LFM3, Llama 3.2 and Qwen 2.5/3/3.5 &mdash; and the list is open-ended rather than a
-recommendation. Which model suits a given device is a separate question from whether the runtime can carry
-it.
+&mdash; Aion, Gemma 3, LFM3, Llama 3.2 and Qwen 2.5/3/3.5 &mdash; and the list is open-ended.
 
 > **Status: research prototype, actively developed here.** Every number below is measured, on the hardware
 > named beside it. Issues and pull requests are both welcome &mdash;
@@ -56,22 +54,17 @@ What is here:
 | Gemma 3 1B | 0.73 GiB | WASM | 23.8 tok/s | 59 tok/s | 84/84 |
 | Llama 3.2 1B Instruct | 0.90 GiB | WASM | 17.5 tok/s | 36 tok/s | 91/93 |
 | LFM3 1.7B | 1.11 GiB | WASM | 16.4 tok/s | 42 tok/s | 133/135 |
-| Aion 1.0 Instruct 2.3B | 1.34 GiB | WASM | 7.2 tok/s | 19 tok/s | 80/80 ‡ |
+| Aion 1.0 Instruct 2.3B | 1.34 GiB | WASM | 7.2 tok/s | 19 tok/s | 80/80 † |
 | Llama 3.2 3B Instruct | 2.16 GiB | WASM | 6.4 tok/s | 14 tok/s | 97/97 |
-| Qwen3.5 2B † | 1.24 GiB | WASM | 12.8 tok/s | 42 tok/s | 88/88 |
-| Qwen3.5 4B † | 2.66 GiB | WASM | 4.2 tok/s | 10.6 tok/s | 94/94 |
-| Qwen3.5 9B † | 5.41 GiB | WASM, 64-bit heap | 2.2 tok/s | 5.1 tok/s | 99/99 |
 
-† Measured on the same kernel and engine, using conversion passes and a 64-bit (memory64) runtime that are
-not published in this repository. See "What is not in this repository" below.
-‡ Against native onnxruntime computing in fp32. Aion's only ONNX export computes in fp16, which the
+† Against native onnxruntime computing in fp32. Aion's only ONNX export computes in fp16, which the
 converter widens to fp32 for the CPU kernel; against the fp16 original it agrees on 72 of 84 tokens, a
-precision gap rather than an error ([FINDINGS 10](docs/FINDINGS.md#10-beyond-qwen-llama-32-gemma-3-lfm3-and-aion)).
+precision gap rather than an error ([FINDINGS 9](docs/FINDINGS.md#9-beyond-qwen-llama-32-gemma-3-lfm3-and-aion)).
 
 Measured on an Apple M1 Pro (8 cores, 16 GB) in Chromium 153, 6 threads, greedy decoding. Decode is
 measured over up to 128 tokens after a 440-token prompt, and prefill over that prompt (`bench/check_ref_browser.py
 --speed`); the non-Qwen models wrap the same prompt in their own chat format and stop after 66 to 121
-tokens. Each figure is the best of two or more isolated runs; [FINDINGS 9](docs/FINDINGS.md#9-qwen3-qwen35-and-a-64-bit-heap) and [10](docs/FINDINGS.md#10-beyond-qwen-llama-32-gemma-3-lfm3-and-aion) list every run. The
+tokens. Each figure is the best of two or more isolated runs; [FINDINGS 8](docs/FINDINGS.md#8-qwen3-and-qwen35) and [9](docs/FINDINGS.md#9-beyond-qwen-llama-32-gemma-3-lfm3-and-aion) list every run. The
 Coder 3B row and the WebGPU figures are older measurements made in Node and on WebGPU, at short context.
 Agreement is top-1 over every token of a 4-turn conversation recorded from native onnxruntime on the
 original export (`bench/native_ref.py`). The fourth turn asks for two facts planted in the first, so a
@@ -146,20 +139,12 @@ selector runs the same head-to-head in your own browser.
 | Qwen3.5 0.8B | 27.0 tok/s | 34.6 tok/s |
 | Qwen3 1.7B | 12.0 tok/s | 29.1 tok/s |
 
-**One model against another.** Greedy-token matching cannot compare two different models, because there is
-no shared reference continuation; cross-entropy on the same held-out text can. `bench/compare_models.mjs`
-teacher-forces three passages through both. Qwen2.5 1.5B against Coder 3B: mean cross-entropy 2.237 against
-2.119, about 12% lower perplexity for double the weights and roughly half the speed.
-[FINDINGS 6d](docs/FINDINGS.md#6d-quality-qwen25-15b-against-qwen25-coder-3b) keeps the caveats, including that the 3B has *lower* top-1 on prose despite the
-better cross-entropy, which matters if you decode greedily.
-
 ### Does the conversion or the kernel change the answers?
 
 Not measurably, and this is the measurement that makes the speed numbers worth anything: a kernel that
 changes the answers is not a faster kernel, it is a different model. Both halves of the pipeline are in
 scope here, because a model is converted before it is run, and the conversion is the part that touches
-precision. See [the speed comparison](#head-to-head) for what the kernel buys, and
-[comparative evaluation](#comparative-evaluation) for how good the models are in the first place.
+precision. See [the speed comparison](#head-to-head) for what the kernel buys.
 
 **What the conversion actually changes.** `tools/convert.py` has four modes, and only two of them can cost
 anything:
@@ -205,18 +190,18 @@ custom kernel does not add to it.
 **Where the browser and native Python do differ, it tracks the model's confidence, not the kernel.**
 On a 40-item-per-task slice of Gemma 3 1B, 75 of 100 answers match native:
 
-| Task | Agreement with native | Model's accuracy on that task |
-|---|---|---|
-| GSM8K (generated) | **10/10** | 42.0 |
-| SQuAD (generated) | **10/10** | 50.5 EM |
-| ARC-Challenge (multiple choice) | 32/40 | 41.2 |
-| MMLU (multiple choice) | 23/40 | 36.1 |
+| Task | Agreement with native |
+|---|---|
+| GSM8K (generated) | **10/10** |
+| SQuAD (generated) | **10/10** |
+| ARC-Challenge (multiple choice) | 32/40 |
+| MMLU (multiple choice) | 23/40 |
 
-The ordering is the explanation. Generated answers agree perfectly, because the next token usually wins by
-a wide margin and no plausible numerical difference flips it. Multiple choice on a model close to the 25%
-chance floor is the opposite: the four option logits are nearly tied, so a difference in the last decimal
-decides the letter. MMLU, where this model is weakest, disagrees most. Native Python quantizes activations
-to int8 on the CPU EP where the WASM path keeps fp32, and on a coin-flip that is enough.
+Generated answers agree perfectly, because the next token usually wins by a wide margin and no plausible
+numerical difference flips it. Multiple choice on a small model is the opposite: the four option logits are
+often nearly tied, so a difference in the last decimal decides the letter. Native Python quantizes
+activations to int8 on the CPU EP where the WASM path keeps fp32, and on a near-tie that is enough.
+[docs/EVALS.md](docs/EVALS.md) has the method.
 
 So the honest claim is that quality is held **intact, not improved**: the kernel is numerically faithful to
 stock, and the browser-against-native gap is a property of the two runtimes that exists with or without it.
@@ -224,89 +209,7 @@ stock, and the browser-against-native gap is a property of the two runtimes that
 What is *not* proven: agreement is measured over specific conversations, a few hundred positions per model.
 It shows that nothing is systematically broken, not that no near-tie anywhere ever flips. The multiple-choice
 result above is the honest illustration of that limit &mdash; where a model is near guessing, the last
-decimal decides, whichever runtime you use. Scoring the original export on the benchmarks and diffing it
-against the converted score would quantify the residue; on models this close to chance that difference would
-sit inside the noise, which is why the margins above are the better evidence.
-
-### Comparative evaluation
-
-Two instruments, because they answer different questions and sometimes disagree.
-
-**Benchmark accuracy**, from `bench/evals.py`, is the stronger one: fixed samples of four public benchmarks
-run through the *converted* weights the browser downloads, on native onnxruntime's CPU EP, with the same
-chat format and defaults the engine uses (thinking off, greedy).
-
-| Model | MMLU | ARC-C | GSM8K | SQuAD EM / F1 | **Mean** | Answers with the letter first |
-|---|---|---|---|---|---|---|
-| Gemma 3 270M | 23.5 ± 3.5 | 22.8 ± 3.7 | 1.0 ± 2.0 | 0.0 / 17.6 | **16.2** | 1.6% |
-| Llama 3.2 1B Instruct | 28.6 ± 3.7 | 38.0 ± 4.3 | 43.0 ± 9.7 | 41.5 / 52.2 | **40.5** | 0.7% |
-| Gemma 3 1B | 36.1 ± 3.9 | 41.2 ± 4.3 | 42.0 ± 9.7 | 50.5 / 67.9 | **46.8** | 95.1% |
-| LFM3 1.7B | 45.1 ± 4.1 | 57.6 ± 4.3 | 75.0 ± 8.5 | 35.5 / 57.6 | **58.8** | 20.5% |
-
-n = 570 MMLU, 500 ARC-Challenge, 100 GSM8K, 200 SQuAD 2.0 (answerable only); `±` is the 95% interval, and
-the mean averages MMLU, ARC, GSM8K and SQuAD F1. Qwen3 1.7B has MMLU 52.6 and the rest of its run is
-unfinished; the other four converted models are not scored yet. Reproduce with
-`python bench/evals.py --model <dir>`.
-
-The last column is not a quality score, it is a format-compliance one, and it is the most practically
-useful number here: Gemma 3 1B puts the letter first on 95.1% of multiple-choice answers while Llama 3.2 1B
-does so on 0.7%. A model that knows the answer but will not emit it in the shape you asked for still breaks
-your parser.
-
-**Bits per byte**, from `bench/eval_models.mjs`, covers every converted model instead of four, at a few
-seconds each rather than an hour.
-
-
-It scores every model you have converted on the same three held-out passages, in the runtime that will
-serve them, and reports **bits per byte**: total surprisal divided by the text, which is byte-identical for
-every model. Cross-entropy per token is only comparable between models that
-share a tokenizer, and these do not &mdash; Gemma splits the code passage into 95 tokens where Qwen uses 84,
-so it pays more surprisal per token while predicting the same bytes. Decode rates are from the Results table
-above, so the two columns together are the deployment trade-off.
-
-| Model | prose | code | technical | **mean bpb** | mean CE | Decode |
-|---|---|---|---|---|---|---|
-| Aion 1.0 Instruct 2.3B | 0.489 | 0.164 | 1.171 | **0.608** | 2.073 | 7.2 tok/s |
-| LFM3 1.7B | **0.389** | 0.174 | 1.343 | **0.636** | 2.121 | 16.4 tok/s |
-| Qwen2.5 1.5B Instruct | 0.538 | **0.133** | 1.284 | **0.652** | 2.237 | 18.6 tok/s |
-| Qwen3.5 0.8B | 0.594 | 0.149 | 1.216 | **0.653** | 2.230 | **27.0 tok/s** |
-| Llama 3.2 3B Instruct | 0.598 | 0.199 | 1.245 | **0.681** | 2.304 | 6.4 tok/s |
-| Qwen3 1.7B | 0.611 | 0.173 | 1.273 | **0.686** | 2.344 | 12.0 tok/s |
-| Llama 3.2 1B Instruct | 0.692 | 0.178 | 1.289 | **0.720** | 2.447 | 17.5 tok/s |
-| Gemma 3 1B | 0.863 | 0.346 | 1.447 | **0.885** | 2.873 | 23.8 tok/s |
-| Gemma 3 270M | 1.083 | 0.446 | 1.754 | **1.094** | 3.546 | **52.5 tok/s** |
-
-Reproduce with `THREADS=6 WASM_DIR=vendor/ort-custom node bench/eval_models.mjs --all`, which also writes
-`bench/eval_models.json`. The workbench shows each model's figure as a **Quality** fact when you select it.
-
-What the table says, and what it does not:
-
-- **Quality varies by about 1.8x across these models; speed varies by about 8x.** Gemma 3 270M is the
-  fastest by a wide margin and also the weakest by a wide margin, while the models in the middle are
-  separated by less than their speed difference would suggest. The trade-off, not the ranking, is the
-  useful part, and the right pick depends on the device and the task rather than on this table.
-- **The spread across passages is larger than the spread across models.** LFM3 is the best model here on
-  prose and the second worst on technical. A single mean hides that, which is why the per-passage columns
-  are kept.
-- **Qwen2.5 1.5B's mean CE of 2.237 matches what `compare_models.mjs` reported**
-  ([FINDINGS 6d](docs/FINDINGS.md#6d-quality-qwen25-15b-against-qwen25-coder-3b)) to three decimals, from a
-  completely different code path: that script builds Qwen-shaped cache feeds by hand, while this one drives
-  `src/engine.mjs` and reads the cache layout off the session. The agreement is the reason to trust either.
-- **The two instruments disagree, and the benchmark wins.** Bits per byte ranks Llama 3.2 1B (0.720) ahead
-  of Gemma 3 1B (0.885); the benchmarks rank them the other way round (40.5 against 46.8). Language
-  modelling on three passages is not task accuracy, and where they conflict the benchmark table above is
-  the one to believe. They do agree on the extremes: LFM3 near the top, Gemma 3 270M clearly last.
-- **Three short passages are not a benchmark.** No instruction following, no reasoning, no long context,
-  and the code passage barely discriminates (a textbook binary search is too predictable). Lower bits per
-  byte does not promise better chat behaviour.
-- **Every model is scored after quantization, in the shipped runtime.** That is the right comparison for
-  deciding what to deploy, and the wrong one for judging the original weights: it cannot separate model
-  quality from conversion loss. Aion is scored on an fp32-widened fp16 export, which
-  [FINDINGS 10](docs/FINDINGS.md#10-beyond-qwen-llama-32-gemma-3-lfm3-and-aion) covers.
-- Because these tokenizers happen to produce similar token counts for this text, bits per byte and
-  cross-entropy per token rank the models almost identically here &mdash; they disagree only on the
-  Qwen2.5 1.5B / Qwen3.5 0.8B pair, which is a tie either way. Bits per byte is still the correct metric,
-  and the token counts `eval_models.mjs` prints are what let you check that claim rather than take it.
+decimal decides, whichever runtime you use.
 
 ### Where each number comes from
 
@@ -314,12 +217,9 @@ Every figure above is measured, and every one has a tool that reproduces it.
 
 | Metric | Reproduce with | Recorded in |
 |---|---|---|
-| Decode tok/s | the workbench's **Measure prefill + decode**, or `bench/check_ref_browser.py <model> <ref> --speed` | [5](docs/FINDINGS.md#5-the-custom-build-the-wasm-cpu-path-becomes-usable), [9](docs/FINDINGS.md#9-qwen3-qwen35-and-a-64-bit-heap), [10](docs/FINDINGS.md#10-beyond-qwen-llama-32-gemma-3-lfm3-and-aion) |
-| Prefill tok/s | the same measurement | [9](docs/FINDINGS.md#9-qwen3-qwen35-and-a-64-bit-heap), [10](docs/FINDINGS.md#10-beyond-qwen-llama-32-gemma-3-lfm3-and-aion) |
-| Agreement with native ORT | `bench/native_ref.py` to record, then `bench/check_ref.mjs` to check | [10](docs/FINDINGS.md#10-beyond-qwen-llama-32-gemma-3-lfm3-and-aion) |
-| Benchmark accuracy, MMLU / ARC / GSM8K / SQuAD | `python bench/evals.py --model <dir>`, tabulated by `bench/evals_report.py` | the table above, and `refs/evals/<model>.json` |
-| Quality across every local model, bits per byte | `bench/eval_models.mjs --all` | the table above, and `bench/eval_models.json` |
-| Quality, two Qwen models, cross-entropy | `bench/compare_models.mjs` | [6d](docs/FINDINGS.md#6d-quality-qwen25-15b-against-qwen25-coder-3b) |
+| Decode tok/s | the workbench's **Measure prefill + decode**, or `bench/check_ref_browser.py <model> <ref> --speed` | [5](docs/FINDINGS.md#5-the-custom-build-the-wasm-cpu-path-becomes-usable), [8](docs/FINDINGS.md#8-qwen3-and-qwen35), [9](docs/FINDINGS.md#9-beyond-qwen-llama-32-gemma-3-lfm3-and-aion) |
+| Prefill tok/s | the same measurement | [8](docs/FINDINGS.md#8-qwen3-and-qwen35), [9](docs/FINDINGS.md#9-beyond-qwen-llama-32-gemma-3-lfm3-and-aion) |
+| Agreement with native ORT | `bench/native_ref.py` to record, then `bench/check_ref.mjs` to check | [9](docs/FINDINGS.md#9-beyond-qwen-llama-32-gemma-3-lfm3-and-aion) |
 | Flat heap across a conversation | `bench/reliability.py`, or watch the workbench ribbon | [6](docs/FINDINGS.md#6-reliability-over-a-long-conversation) |
 | KV-trim re-rotation correctness | `bench/kv_trim.mjs <model> --rotation` | [6b](docs/FINDINGS.md#6b-kv-cache-trimming-for-long-conversations) |
 | KV trimming across every model | `bench/kv_trim_all.sh` | [6b](docs/FINDINGS.md#6b-kv-cache-trimming-for-long-conversations) |
@@ -327,6 +227,7 @@ Every figure above is measured, and every one has a tool that reproduces it.
 | Per-operator kernel speedup | `custom/kernel_test.mjs` | [5](docs/FINDINGS.md#5-the-custom-build-the-wasm-cpu-path-becomes-usable) |
 | Whether the custom kernel is active | `bench/kernel_active.mjs`, or the workbench status line | [5](docs/FINDINGS.md#5-the-custom-build-the-wasm-cpu-path-becomes-usable) |
 | Whether conversion or the kernel changed the output | `bench/native_ref.py` on the original export, then `bench/check_ref.mjs` on the converted one; misses print their logit margin | the agreement column above |
+| Whether the kernel changes benchmark answers | `bench/evals_check.mjs`, on prompts written by `bench/evals.py --slice` | [EVALS](docs/EVALS.md) |
 | Custom against stock, decode and prefill, every model | `THREADS=6 bench/speed_matrix_all.sh 128 8` | the head-to-head table, and `bench/speed_matrix.jsonl` |
 | Why the published export needed fixing | `tools/convert.py --model <name>` | [1](docs/FINDINGS.md#1-the-published-q4-model-does-not-fit-for-a-reason-unrelated-to-ort-web), [2](docs/FINDINGS.md#2-the-fix-one-shared-8-bit-tensor-for-embedding-and-lm_head) |
 | Why stock WASM is unusable | `bench/profile_wasm.mjs` | [4](docs/FINDINGS.md#4-wasm-cpu-correct-but-unusable-one-missing-kernel) |
@@ -533,16 +434,16 @@ near 1, and there is no quiet middle where it looks fine and is not.
 - **The converter** fixes packaging problems in the published exports. Qwen2.5's, Qwen3's and Llama 3.2's
   fp32 embedding, which onnxruntime also constant-folds into a second copy, becomes one shared 8-bit tensor
   for the embedding and the lm_head (Llama 3.2 3B: 3.17 to 2.16 GiB). Gemma 3's twice-stored tied
-  embedding is stored once, and Aion's fp16 graph moves to fp32. [FINDINGS 1](docs/FINDINGS.md#1-the-published-q4-model-does-not-fit-for-a-reason-unrelated-to-ort-web), [2](docs/FINDINGS.md#2-the-fix-one-shared-8-bit-tensor-for-embedding-and-lm_head) and [10](docs/FINDINGS.md#10-beyond-qwen-llama-32-gemma-3-lfm3-and-aion).
+  embedding is stored once, and Aion's fp16 graph moves to fp32. [FINDINGS 1](docs/FINDINGS.md#1-the-published-q4-model-does-not-fit-for-a-reason-unrelated-to-ort-web), [2](docs/FINDINGS.md#2-the-fix-one-shared-8-bit-tensor-for-embedding-and-lm_head) and [9](docs/FINDINGS.md#9-beyond-qwen-llama-32-gemma-3-lfm3-and-aion).
 - **Qwen3.5 and LFM3 are hybrids.** Many of their layers carry a fixed-size state instead of a growing KV
   cache: Gated DeltaNet linear attention in three of every four Qwen3.5 layers, short convolutions in half
   of LFM3's. The engine reads that layout from the session. Qwen3.5's state is also why its conversation
   cannot be trimmed, only cleared: a Gated DeltaNet accumulator has no sequence axis to slice. LFM3's
   short-convolution state does not have that problem -- it refuses for an unrelated reason, partial rotary
-  ([FINDINGS 6b](docs/FINDINGS.md#6b-kv-cache-trimming-for-long-conversations), [10](docs/FINDINGS.md#10-beyond-qwen-llama-32-gemma-3-lfm3-and-aion)).
+  ([FINDINGS 6b](docs/FINDINGS.md#6b-kv-cache-trimming-for-long-conversations), [9](docs/FINDINGS.md#9-beyond-qwen-llama-32-gemma-3-lfm3-and-aion)).
 - **Each family has its own chat format.** The engine recognises it from the tokenizer's special tokens.
   `bench/native_ref.py` renders each model's own chat template to check the format, and `bench/check_ref.mjs`
-  checks the engine produces the reference's prompts token for token ([FINDINGS 10](docs/FINDINGS.md#10-beyond-qwen-llama-32-gemma-3-lfm3-and-aion)).
+  checks the engine produces the reference's prompts token for token ([FINDINGS 9](docs/FINDINGS.md#9-beyond-qwen-llama-32-gemma-3-lfm3-and-aion)).
 
 ## Rebuilding the runtime
 
@@ -555,22 +456,11 @@ The source is the submodule `third_party/onnxruntime/src`, which points at upstr
 `microsoft/onnxruntime` at tag `v1.30.0`. The build script patches a copy of it, never the submodule, and
 refuses any source whose trees are not v1.30.0's. See [docs/CUSTOM_BUILD.md](docs/CUSTOM_BUILD.md).
 
-## What is not in this repository
-
-Some of the work behind the results above is kept out of this repository:
-
-- the conversion passes for the Qwen3.5 2B and 4B vision-language exports and the fp16 Qwen3.5 9B export;
-- the 64-bit (memory64) onnxruntime-web runtime that the 9B needs;
-- an MLAS-dispatch variant of the kernel (measured slower; [FINDINGS 5b](docs/FINDINGS.md#5b-the-mlas-dispatch-implemented-and-measurably-worse-here));
-- later work on decode speed at long context.
-
-The results are reported here as measured. Everything needed to reproduce every other row is included.
-
 ## Documentation
 
 | | |
 |---|---|
-| [docs/EVALS.md](docs/EVALS.md) | benchmark accuracy of every scored model, and what it costs in the browser |
+| [docs/EVALS.md](docs/EVALS.md) | evidence that the kernel and the conversion do not change the answers |
 | [docs/FINDINGS.md](docs/FINDINGS.md) | every measurement, with method: what failed, why, and what fixed it |
 | [docs/INTEGRATE.md](docs/INTEGRATE.md) | using the engine and runtime in another app |
 | [docs/CUSTOM_BUILD.md](docs/CUSTOM_BUILD.md) | the onnxruntime build, step by step |

@@ -13,7 +13,7 @@
 // whose tokenizer produces fewer, longer tokens pays more cross-entropy on each one while predicting the
 // same text equally well. Bits per byte divides the total surprisal by the *text*, which is identical for
 // every model, so it is comparable across families. CE/token is kept because it is comparable within a
-// family and it is what section 6d reports.
+// family and it is what compare_models.mjs reports.
 import fs from 'fs';
 import { hookWasmMemory, heapMB, createEngine } from '../src/engine.mjs';
 hookWasmMemory();
@@ -26,7 +26,7 @@ if (process.env.WASM_DIR) {
 }
 ort.env.logLevel = 'error';
 
-// The same three passages compare_models.mjs uses, so numbers stay continuous with FINDINGS 6d.
+// The same three passages compare_models.mjs uses, so the two stay comparable.
 const PASSAGES = {
   prose:
     'The sky appears blue because molecules in the air scatter short-wavelength light more strongly than ' +

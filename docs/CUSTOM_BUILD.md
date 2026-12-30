@@ -248,10 +248,6 @@ The upstream-quality version:
 The source is a submodule of this repository, `third_party/onnxruntime/src`, pointing at upstream
 `microsoft/onnxruntime` at tag `v1.30.0` (commit `f2c39fe2`).
 
-Upstream was unreachable from about 2026-11-18 to 2026-12-05, and this repository used a local mirror
-during that window. The submodule now points at upstream again; the tree checks below are what make the
-two interchangeable.
-
 ```sh
 git submodule update --init third_party/onnxruntime/src    # ~250 MB, once
 custom/build_ort_wasm.sh custom
@@ -267,9 +263,7 @@ mirror that adds a file needs its root tree added to `ORT_TREES`.
 - `ORT_REPO=<url-or-path>` builds from any other clone that carries `v1.30.0`. In GitHub Actions, set the
   repository variable `ORT_REPO`.
 - An existing checkout in `$WORK/onnxruntime` is used as is (it still has to pass the check).
-- Nothing else needs the source. `onnxruntime-web@1.30.0` on npm and the `onnxruntime` wheels on PyPI are
-  unaffected, and the dependencies ORT's CMake fetches from other `microsoft/` repositories (GSL,
-  mimalloc) still resolve.
+- Nothing else needs the source: running the prebuilt runtime uses only the npm package.
 
 ## Troubleshooting
 

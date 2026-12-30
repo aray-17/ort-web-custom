@@ -1,12 +1,12 @@
 # Findings: small language models in the browser on onnxruntime-web 1.30.0
 
 All numbers below were measured, not estimated. Sections 1 to 8 are the Qwen2.5 work that built the
-WASM CPU path; section 9 extends it to Qwen3 and Qwen3.5, and section 10 to Llama 3.2, Gemma 3, LFM3 and
+WASM CPU path; section 8 extends it to Qwen3 and Qwen3.5, and section 9 to Llama 3.2, Gemma 3, LFM3 and
 Aion.
 
 Two machines appear in this document:
 
-- **Sandbox** (sections 1, 2, 4, 8): 1 vCPU, 4 GB RAM, no GPU. WebGPU ran on Chromium's software adapter
+- **Sandbox** (sections 1, 2, 4): 1 vCPU, 4 GB RAM, no GPU. WebGPU ran on Chromium's software adapter
   (Dawn on SwiftShader), so those WebGPU results validate correctness only.
 - **M1 Pro** (sections 3, 5, 6, 7): Apple M1 Pro, 8 cores (6 performance + 2 efficiency), 16 GB, macOS 26.6,
   Chromium 1243 via Playwright, real Apple `metal-3` adapter with `shader-f16`. Every number in sections 5
@@ -579,32 +579,6 @@ always takes `arrayBuffer()`. With sharding plus that change, both paths load:
 Chromium peak RSS on the WebGPU run was 3,794 MB with 927 MB in the GPU process. The 1.5B is unaffected by
 the Blob change: still 8/8 with a 23 MB heap on WebGPU and 1,154 MB on the CPU path.
 
-## 6d. Quality: Qwen2.5 1.5B against Qwen2.5 Coder 3B
-
-Greedy-token matching cannot compare two different models -- there is no shared reference continuation.
-Cross-entropy on the *same* held-out text can. `bench/compare_models.mjs` teacher-forces three passages
-through both models in the runtime that will serve them:
-
-| Passage | Qwen2.5 1.5B | Qwen2.5 Coder 3B |
-|---|---|---|
-| prose | 1.922 (ppl 6.8, top-1 54%) | **1.862** (ppl 6.4, top-1 47%) |
-| code | 0.325 (ppl 1.4, top-1 92%) | **0.316** (ppl 1.4, top-1 92%) |
-| technical | 4.464 (ppl 86.8, top-1 22%) | **4.180** (ppl 65.4, top-1 20%) |
-| **mean CE** | 2.237 | **2.119** |
-
-The 3B is better by 0.117 nats/token, about **12% lower perplexity** -- a modest gain for double the
-weights and roughly half the CPU speed.
-
-Three caveats, because this is three short passages and not a benchmark:
-
-- **The code passage does not discriminate at all** (0.325 vs 0.316, both 92% top-1). A textbook binary
-  search is too predictable to separate a code-tuned model from a general one; a harder sample would.
-- **The 3B has *lower* top-1 on prose despite better cross-entropy** (47% vs 54%). Its distribution is
-  better calibrated while its argmax disagrees more often, which matters if you decode greedily: a better
-  CE does not automatically mean better greedy output.
-- Both are scored after quantization, in the shipped runtime. That is the right comparison for deciding
-  what to deploy, but it does not separate model quality from quantization loss.
-
 ## 7. q4f16: correct on CPU, garbage on WebGPU, and not worth shipping yet
 
 `tools/convert.py --f16` applies the same tied 8-bit rewrite to `model_q4f16.onnx`, giving a 0.95 GB model
@@ -656,24 +630,11 @@ fixed, or an `MLFloat16` version of the kernel, and the second is only worth doi
 Kept in the repo because the conversion is correct and the negative result is reproducible:
 `python3 tools/convert.py --f16` then `python3 bench/reliability.py --ep webgpu --model-base ../model-f16`.
 
-## 8. Other upstream items relevant to this model
-
-- WebGPU fp16 overflow producing garbage on small LLMs (Gemma 3 270M): microsoft/onnxruntime#26732. Same risk class for q4f16 Qwen; not reproduced here.
-- WebGPU Concat with 8+ inputs silently returns zeros (storage-buffer binding limit): microsoft/onnxruntime#32757.
-- Safari JSEP runaway CPU and memory: microsoft/onnxruntime#26827.
-- ORT 1.29 release notes: on-demand loading of Blob-backed external data (JSPI builds only), and WebGL/JSEP deprecation in favor of the native WebGPU EP.
-
-## 9. Qwen3, Qwen3.5 and a 64-bit heap
+## 8. Qwen3 and Qwen3.5
 
 Everything in this section was measured on the M1 Pro in Playwright's Chromium 153, 6 threads, greedy,
 through the workbench worker (`bench/check_ref_browser.py --speed`). The one exception is the Node runs,
 which say so.
-
-### Which Qwen is "latest" for a browser
-
-As of November 2026 the newest open-weight Qwen releases are 3.8 (August: 27B dense, and a 180B MoE) and 3.6
-(April: 27B, 35B-A3B). At 4-bit those start around 14 GB. Qwen3.5 (February) is the newest family with
-small sizes: 0.8B, 2B, 4B and 9B. So that is the target.
 
 ### How a check works
 
@@ -689,29 +650,18 @@ conv and recurrent state) therefore collapses a whole turn rather than flipping 
 | Model | Export layout | Converted | WASM agreement | Decode | Prefill (440 tok) | Heap |
 |---|---|---|---|---|---|---|
 | Qwen3.5 0.8B | Text, tied 4-bit embedding | 0.52 GiB | 114/114 | 27.0 tok/s | 107 tok/s | 682 MB |
-| Qwen3.5 2B | VL: embed + decoder + vision | 1.24 GiB | 88/88 | 12.8 tok/s | 42 tok/s | 1,385 MB |
-| Qwen3.5 4B | VL | 2.66 GiB | 94/94 | 4.2 tok/s | 10.6 tok/s | 2,985 MB |
-| Qwen3.5 9B | genai fp16, no embedding | 5.41 GiB | 99/99 (memory64) | 2.2 tok/s | 5.1 tok/s | 5,756 MB |
 | Qwen3 1.7B | like Qwen2.5 1.5B | 1.20 GiB | 83/84 | 12.0 tok/s | 33 tok/s | 1,344 MB (Node) |
-
-The 2B, 4B and 9B rows were measured with conversion passes and a memory64 runtime that this repository
-does not include (see "Qwen3.5 2B, 4B and 9B" below). Everything needed to reproduce the 0.8B and 1.7B rows
-is here.
 
 Decode is measured over 128 tokens after a 440-token prompt, so at a longer context than section 5's
 short-prompt figures (the same harness gives Qwen2.5 1.5B 18.6 tok/s against section 5's 20.8). The table
 gives the best isolated run. **The spread between runs was large**, and it tracked memory pressure, not the
-code: once the 4B and 9B runs had pushed the machine about 6 GB into swap, every later run read low. The
-attention-only models suffered most. All runs, in decode tok/s:
+code: runs taken while the machine was about 6 GB into swap read low. All runs, in decode tok/s:
 
-| Model | WASM runs | memory64 runs |
-|---|---|---|
-| Qwen3.5 0.8B | 27.0, 26.9 | 21.9, 22.3 |
-| Qwen3.5 2B | 12.8, 10.5 (swapping), 12.8 | 10.4, 9.6 (swapping), 10.3 |
-| Qwen3.5 4B | 4.1, 4.2 | 3.7 (2.8 with a concurrent Node job, discarded) |
-| Qwen3.5 9B | | 2.2 (swapping) |
-| Qwen3 1.7B | 7.1 (Spotlight indexing), 12.0, 7.6 (swapping), 9.5 (swapping) | |
-| Qwen2.5 1.5B | 18.6, 10.3 (swapping), 12.6 (swapping) | |
+| Model | Runs |
+|---|---|
+| Qwen3.5 0.8B | 27.0, 26.9 |
+| Qwen3 1.7B | 7.1 (Spotlight indexing), 12.0, 7.6 (swapping), 9.5 (swapping) |
+| Qwen2.5 1.5B | 18.6, 10.3 (swapping), 12.6 (swapping) |
 
 Treat the speed column as what an unloaded M1 Pro does, and expect less on a busy machine.
 
@@ -722,40 +672,14 @@ can flip. Qwen3.5 keeps the export's own 4-bit tensors, so it matches exactly.
 ### Qwen3.5 is a hybrid, and the engine reads that off the session
 
 Three of every four Qwen3.5 layers are Gated DeltaNet linear attention. They take `past_conv.N` and
-`past_recurrent.N` (the 9B export calls them `past_key_values.N.conv_state` / `.recurrent_state`), which are
-fixed-size and zero-initialised, rather than a KV cache that grows per token. Every fourth layer is ordinary
-attention. `src/engine.mjs` builds its cache from the session's own input names, shapes and dtypes, so one
-engine serves all three families. Two consequences:
+`past_recurrent.N`, which are fixed-size and zero-initialised, rather than a KV cache that grows per token.
+Every fourth layer is ordinary attention. `src/engine.mjs` builds its cache from the session's own input
+names, shapes and dtypes, so one engine serves all three families. Two consequences:
 
 - Special tokens come from the tokenizer, not from Qwen2.5's ids. Qwen3.5's vocabulary is 248,320, and
   the old fixed `id < 151643` filter would have eaten real text.
 - A hybrid context cannot be trimmed. The recurrent state is a running summary of every token, with
   nothing per-token to cut, so `trimKV()` throws and the workbench asks the user to clear the conversation.
-
-### Qwen3.5 2B, 4B and 9B: measured, not published here
-
-The larger Qwen3.5 exports do not run on onnxruntime-web as published, and getting them there took work
-that is kept out of this repository:
-
-- **2B and 4B** are vision-language bundles: a separate embedding graph, a decoder that takes
-  `inputs_embeds` and three-axis mRoPE positions, and a vision encoder. They were rewritten into one
-  text-only graph that stores the tied embedding once, in a layout both the CPU and WebGPU kernels accept.
-  The native reference still runs the original two graphs (`bench/native_ref.py --embed`), and agreement
-  is exact.
-- **9B** exists only as an fp16 onnxruntime-genai export that does not load on onnxruntime 1.30 at all.
-  It was converted to a 4-bit graph of 5.41 GiB. Its reference is native onnxruntime on the converted graph,
-  because the fp16 original cannot run on a CPU EP, so 99/99 shows that the browser runs it exactly as
-  native onnxruntime does, not how much quantization cost.
-- **A 64-bit heap.** A wasm32 heap stops at 4 GiB, which the 9B does not fit. onnxruntime 1.30 no longer
-  has a supported wasm64 build; a restored one was built and checked with a model's weights placed above
-  4 GiB (94/94 on a 4B loaded behind another resident 4B, heap 5,629 MB). Its cost is decode speed, from the
-  bounds check on every memory access that a 32-bit heap gets free from guard pages:
-
-| | WASM (4 GiB) | memory64 | |
-|---|---|---|---|
-| Qwen3.5 0.8B decode | 27.0 tok/s | 22.3 tok/s | -17% |
-| Qwen3.5 2B decode | 12.8 tok/s | 10.4 tok/s | -19% |
-| Qwen3.5 4B decode | 4.2 tok/s | 3.7 tok/s | -12% |
 
 ### WebGPU
 
@@ -764,34 +688,12 @@ The same converted graphs, on the M1 Pro's GPU (JSPI bundle, KV cache on the GPU
 | Model | Agreement | Decode | Prefill (440 tok) | WASM heap |
 |---|---|---|---|---|
 | Qwen3.5 0.8B | 114/114 | 34.6 tok/s | 755 tok/s | 40 MB |
-| Qwen3.5 2B | 88/88 | 17.7 tok/s | 27 tok/s | 58 MB |
-| Qwen3.5 4B | 94/94 | 9.1 tok/s | 14 tok/s | 100 MB |
 | Qwen3 1.7B | 83/84 (the same near-tie) | 29.1 tok/s | 276 tok/s | 51 MB |
 
-The 2B and 4B prefill much more slowly than the 0.8B, and more slowly on WebGPU than on the CPU.
+## 9. Beyond Qwen: Llama 3.2, Gemma 3, LFM3 and Aion
 
-### The onnxruntime repository went missing
-
-`github.com/microsoft/onnxruntime`, releases included, returned 404 from about 2026-11-18 until 2026-12-05.
-npm's `onnxruntime-web@1.30.0` and PyPI's wheels were unaffected throughout, so running anything here was
-never affected. Building the runtimes needs the source, so during the outage this repository carried it as a
-submodule of a local mirror made from a clone taken before the outage.
-
-Upstream is reachable again and the submodule points at it, at tag `v1.30.0` (commit `f2c39fe2`). The
-mirror's `onnxruntime/` tree was `4d6fa476…`, identical to upstream's at that commit, which is how the
-switch back was verified. `custom/build_ort_wasm.sh` refuses any source whose `onnxruntime/` tree is not
-that one; `ORT_REPO` points it at any other clone.
-
-The episode is the argument for checking a *subtree* rather than a commit or a root tree: the commit SHA
-and root tree differed between upstream and every mirror, while `onnxruntime/` was identical in all of
-them.
-
-
-## 10. Beyond Qwen: Llama 3.2, Gemma 3, LFM3 and Aion
-
-Six more models from four families, chosen as the small open models with published ONNX exports in
-November 2026. Measured as in section 9: M1 Pro, Chromium 153 through the workbench worker, 6 threads,
-greedy, `bench/check_ref_browser.py --speed`; Node runs say so.
+Six more models from four families. Measured as in section 8: M1 Pro, Chromium 153 through the workbench
+worker, 6 threads, greedy, `bench/check_ref_browser.py --speed`; Node runs say so.
 
 ### Results
 
@@ -806,7 +708,7 @@ greedy, `bench/check_ref_browser.py --speed`; Node runs say so.
 
 Heap is after the 4-turn agreement check. Every model passes the check in Node and in Chromium with the
 custom kernel active, and every chat format matches the model's own template (below). The speed prompt is
-the one section 9 uses, wrapped in each model's own chat format; these models stop after 66 to 121 tokens
+the one section 8 uses, wrapped in each model's own chat format; these models stop after 66 to 121 tokens
 rather than running to 128. Two isolated runs each, decode then prefill, best in the table:
 
 | Model | Run 1 | Run 2 |
@@ -819,7 +721,7 @@ rather than running to 128. Two isolated runs each, decode then prefill, best in
 | Llama 3.2 3B | 6.4, 14.4 | 4.7, 9.9 |
 
 The second round ran with macOS's media analysis daemon and another app taking about 1.6 cores between
-them (sampled just after) and 3.2 GB of swap in use, so it reads 20 to 40% low; as in section 9, treat the table as an unloaded
+them (sampled just after) and 3.2 GB of swap in use, so it reads 20 to 40% low; as in section 8, treat the table as an unloaded
 machine. The decode cost tracks weight bytes per token plus the lm_head: Aion's 200,029-row lm_head is 50
 of the 317 ms of a single-thread decode step, and MatMulNBits is 98% of that step.
 

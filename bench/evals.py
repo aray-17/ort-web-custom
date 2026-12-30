@@ -27,7 +27,7 @@ Per item the script records prompt and generated token counts. bench/evals_repor
 what an answer costs in the browser, using the measured WASM prefill and decode rates.
 
 Native onnxruntime quantizes MatMulNBits activations to int8 (accuracy_level=4) where the WASM kernel does
-not; that flips near-ties (docs/FINDINGS.md section 10). `--slice N` writes the token ids of the first N
+not; that flips near-ties (docs/FINDINGS.md section 9). `--slice N` writes the token ids of the first N
 items of each task to cache/evals/, and bench/evals_check.mjs runs them through the browser engine itself
 and reports how many of its answers match the ones recorded here.
 

@@ -1,7 +1,7 @@
 """Put bench/evals.py's quality scores next to what each model costs in the browser.
 
 Reads refs/evals/<model>.json (scores, per-item token counts) and refs/evals/browser.json (measured WASM
-prefill and decode rates, heap, download size, characters per token), prints the tables in docs/EVALS.md
+prefill and decode rates, heap, download size, characters per token), prints the tables
 and writes the chart docs/evals.svg.
 
   python bench/evals_report.py --speed-log gemma-3-1b=logs/gemma-3-1b.txt ...   # record browser speed runs

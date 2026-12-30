@@ -43,12 +43,8 @@ down; this is the checklist.
    Chromium permits the 1.15–2.2 GB heap these models need, and mobile browsers frequently permit far less.
    An hour on a real device is worth more than any of the numbers in this document.
 
-Two things are open, and neither blocks you:
-
-- **The 1.5B/3B comparison is indicative, not decisive** — three short passages, and the code passage does
-  not discriminate at all. See "Which model to pick".
-- **KV trimming is verified on all six models that support it**, and the three that do not refuse for
-  three different reasons. See "Long conversations, and trimming the KV cache".
+KV trimming is verified on all six models that support it, and the three that do not refuse for three
+different reasons. See "Long conversations, and trimming the KV cache".
 
 ## Does this help native (non-web) apps? No.
 
@@ -622,7 +618,7 @@ path the weights must live in the heap for any model, because the CPU kernels re
 Everything else the engine needs it reads off the session and `config.json`: which cache tensors exist
 (attention KV, convolution state, recurrent state), their shapes and dtype, whether the model takes
 `position_ids` or `num_logits_to_keep`, and the RoPE layout used for trimming. Ten models from five
-families run through the same code (docs/FINDINGS.md sections 9 and 10).
+families run through the same code (docs/FINDINGS.md sections 8 and 9).
 
 `tools/convert.py` fixes packaging faults, and you may not need it at all. The original one is an fp32
 embedding that is more than half the file, tied to an lm_head expressed as a Transpose that ORT folds into a
@@ -673,43 +669,6 @@ pass it, and a mismatch warns rather than silently leaving part of the KV cache 
 What did need writing was a second conversion mode. `--embed-only` quantizes just the fp32 embedding and
 leaves an already-quantized lm_head alone; the tied rewrite has nothing to tie in that export. The fault it
 fixes is the same one in both: an fp32 embedding, 933 MB in the 1.5B and 1,187 MB in the 3B.
-
-## Which model to pick
-
-Both run in the browser on both execution providers. The 3B costs roughly double the memory and half the
-CPU speed for about 12% lower perplexity.
-
-| | Qwen2.5 1.5B Instruct | Qwen2.5 Coder 3B Instruct |
-|---|---|---|
-| Converted weights | 1.07 GiB | 2.14 GB (3 shards) |
-| WASM CPU: heap / decode | 1,154 MB / 20.8 tok/s | 2,226 MB / 12.4 tok/s |
-| WebGPU: heap / decode | 23 MB / 25.5 tok/s | 16 MB / 22.5 tok/s |
-| Mean cross-entropy, 3 passages | 2.237 | **2.119** |
-| Layers / KV per token | 28 / 56 KB | 36 / 72 KB |
-
-Measured with `bench/compare_models.mjs`, which scores both models on the *same* held-out text —
-greedy-token matching cannot compare two different models, because there is no shared reference
-continuation, but cross-entropy on identical input is directly comparable.
-
-| Passage | 1.5B | Coder 3B |
-|---|---|---|
-| prose | 1.922 (ppl 6.8, top-1 54%) | **1.862** (ppl 6.4, top-1 47%) |
-| code | 0.325 (ppl 1.4, top-1 92%) | **0.316** (ppl 1.4, top-1 92%) |
-| technical | 4.464 (ppl 86.8, top-1 22%) | **4.180** (ppl 65.4, top-1 20%) |
-
-**Treat this as indicative, not decisive.** Three short passages is not an evaluation, and two results in
-it actively warn against over-reading:
-
-- **The code passage does not discriminate** (0.325 vs 0.316, both 92% top-1). A textbook binary search is
-  too predictable to separate a code-tuned model from a general one — so this says nothing about whether
-  the 3B is actually better at the thing it was tuned for.
-- **The 3B has *lower* greedy top-1 on prose despite better cross-entropy** (47% vs 54%). Better-calibrated
-  distribution, more argmax disagreement. If you decode greedily, a better CE does not automatically mean
-  better output.
-
-On that evidence the 1.5B is the better default on the CPU path: 12% perplexity is a thin return for 2x
-memory and 2x latency, and on WebGPU the two are close enough on speed that the choice is about GPU memory
-and output quality rather than throughput. Pick on your own task before committing.
 
 ## The limits, stated honestly
 
@@ -903,8 +862,6 @@ and serve `model.json` alongside. `src/engine.mjs` takes either a single `data` 
   silently breaks older browsers. FINDINGS.md section 5.
 - *q4f16* — converts correctly but is garbage on WebGPU (an upstream bug, reproduced on the **stock**
   export) and slower than fp32 on CPU. FINDINGS.md section 7.
-- *A harder code sample for the model comparison* — the current one does not discriminate (92% top-1 for
-  both models), so it cannot show whether the code-tuned 3B is actually better at code.
 
 **Untested, and the honest risks:**
 
@@ -914,7 +871,6 @@ and serve `model.json` alongside. `src/engine.mjs` takes either a single `data` 
 | Models larger than 3B | Never tried. The 7B figure here is arithmetic. |
 | Non-Apple GPUs | Only an Apple `metal-3` adapter was used. |
 | Browsers with WebGPU but no JSPI | Could not construct one to test the fallback rationale. |
-| 3B quality beyond 3 passages | Cross-entropy measured on three short texts, not a benchmark. |
 | Context beyond ~1,475 tokens | Longest measured run. The 4,096 cap is a budget, not a tested limit. |
 | Conversations beyond 20 turns | Longest measured run. |
 
