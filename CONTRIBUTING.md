@@ -37,6 +37,10 @@ browser, so start small.
 
 ## Sending a pull request
 
+`main` is protected: every change reaches it through a pull request whose `kernel-test` and `reference`
+checks have passed on an up-to-date branch. Only the maintainer can merge, so opening a pull request is
+all a contributor needs to do.
+
 1. Branch off `main`.
 2. Run the gates your change touches, from the table below. They are cheap, and they are the review:
    a green gate is a much better argument than a description of why the change should work.
@@ -68,7 +72,7 @@ Every change has to keep these passing. They are cheap; run the ones your change
 | a RoPE schedule in `ropeTables()` | `node bench/kv_trim.mjs <model> --negative`, then `--rotation` | the negative run FAILS the check (proving it discriminates), then the real run passes |
 | KV trimming, every model | `bench/kv_trim_all.sh > bench/kv_trim.jsonl` | six models trim and three refuse, each with the same reason as before |
 | `src/engine.mjs` exports or signatures | `bench/types_check.sh` | `types_check: ok`: the declarations match the live module, compile under `--strict`, and still reject every deliberate misuse |
-| the kernel (`custom/`) | `python3 bench/make_tiny_nbits.py && node bench/kernel_active.mjs --expect-active`, then the check_ref line | `ACTIVE`, then `PASS` |
+| the kernel (`custom/`) | `python3 bench/make_tiny_nbits.py && WASM_DIR=vendor/ort-custom node bench/kernel_active.mjs --expect-active`, then the check_ref line | `ACTIVE`, then `PASS` |
 | the workbench | `python3 bench/check_ref_browser.py <model> <ref> --ep wasm` and a manual chat | `PASS`, and the heap ribbon stays flat |
 | long conversations | `python3 bench/reliability.py --ep wasm --turns 16 --reset-each-turn` | no sustained heap growth |
 
@@ -105,7 +109,7 @@ changes:
 ```sh
 git submodule update --init third_party/onnxruntime/src   # the onnxruntime v1.30.0 source, once
 custom/build_ort_wasm.sh custom                # ~20 min at --parallel 6 on an 8-core M1 Pro, 16 GB
-python3 bench/make_tiny_nbits.py && node bench/kernel_active.mjs --expect-active   # must print ACTIVE
+python3 bench/make_tiny_nbits.py && WASM_DIR=vendor/ort-custom node bench/kernel_active.mjs --expect-active   # must print ACTIVE
 ```
 
 **The onnxruntime source.** The source is the submodule `third_party/onnxruntime/src`, which points at

@@ -136,7 +136,7 @@ Tokenizer: this engine expects a \`@huggingface/tokenizers\` \`Tokenizer\`, but 
   \`ep: 'webgpu'\`. The CPU EP runs happily inside the JSPI artifact, so a mismatch **succeeds while
   silently executing stock kernels** — 0.2 tok/s and no error. Derive one from the other rather than
   configuring them separately, and assert with:
-  \`python3 tools/make_tiny_nbits.py && node tools/kernel_active.mjs --expect-active\`
+  \`python3 tools/make_tiny_nbits.py && WASM_DIR=runtime node tools/kernel_active.mjs --expect-active\`
 - **Never a bare \`import 'onnxruntime-web'\`** — it resolves to the deprecated JSEP build, which rejects
   an 8-bit lm_head outright.
 - **Fetch weights as \`arrayBuffer()\`, not \`blob()\`.** Blobs accumulate against a storage quota; 2.14 GB

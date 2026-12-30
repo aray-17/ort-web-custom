@@ -9,7 +9,10 @@
 // and `process.stdout`, so hooking console here would see nothing. The session therefore runs in a child
 // process whose combined output we capture -- the same reason bench/profile_wasm.mjs forks.
 //
-// Usage: node bench/kernel_active.mjs [tiny_nbits.onnx] [--expect-active|--expect-stock]
+// Usage: [WASM_DIR=vendor/ort-custom] node bench/kernel_active.mjs [tiny_nbits.onnx] [--expect-active|--expect-stock]
+//
+// Without WASM_DIR this checks whatever is installed in node_modules, which is stock until custom/install.sh
+// has run. With it, it checks that directory's artifact and installs nothing.
 import fs from 'fs';
 import { spawnSync } from 'child_process';
 
@@ -52,6 +55,10 @@ if (!process.env.KERNEL_ACTIVE_CHILD) {
 // ---- child: run the session and print one RESULT line ----
 const ort = await import('onnxruntime-web');
 ort.env.wasm.numThreads = 1;
+if (process.env.WASM_DIR) {
+  const at = f => new URL(`${process.env.WASM_DIR.replace(/\/$/, '')}/${f}`, `file://${process.cwd()}/`).href;
+  ort.env.wasm.wasmPaths = { mjs: at('ort-wasm-simd-threaded.mjs'), wasm: at('ort-wasm-simd-threaded.wasm') };
+}
 ort.env.logLevel = 'warning';   // the kernel announces itself at WARNING
 
 const meta = JSON.parse(fs.readFileSync(modelPath.replace('.onnx', '.json'), 'utf8'));

@@ -1,5 +1,6 @@
 """Static server with the cross-origin isolation headers ORT-web needs (SharedArrayBuffer, threads).
-Usage: python3 serve.py [port]   then open http://localhost:8765/workbench/"""
+Usage: python3 serve.py [port]   then open http://localhost:8765/workbench/
+Listens on this machine only. Threads need a secure context, which plain http gives localhost and nothing else."""
 import functools, http.server, os, sys
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -14,4 +15,4 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 port = int(sys.argv[1]) if len(sys.argv) > 1 else 8765
 root = os.path.dirname(os.path.abspath(__file__))
 print(f"serving {root} on http://localhost:{port}/workbench/")
-http.server.ThreadingHTTPServer(("", port), functools.partial(Handler, directory=root)).serve_forever()
+http.server.ThreadingHTTPServer(("127.0.0.1", port), functools.partial(Handler, directory=root)).serve_forever()
