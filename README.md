@@ -150,10 +150,15 @@ rule out an occasional different token on a near-tie.
 
 ## Quick start
 
+You need git, Node 22 or later and Python 3.12 or later.
+
 ```sh
+git clone https://github.com/aray-17/ort-web-custom
+cd ort-web-custom
 npm install                                     # onnxruntime-web 1.30.0, @huggingface/tokenizers
+python3 -m venv .venv && . .venv/bin/activate
 pip install onnx numpy
-python3 tools/convert.py --model gemma-3-270m   # the smallest, 0.26 GiB; --list shows every preset
+python3 tools/convert.py --model gemma-3-270m   # the smallest: downloads ~330 MB; --list shows every preset
 python3 serve.py
 ```
 
