@@ -2,12 +2,11 @@
 
 ## Reporting a vulnerability
 
-If you believe you have found a security issue in ort-web-custom, please email
-**research@anindaray.com** rather than filing a public GitHub issue. Include:
+Please email **research@anindaray.com** instead of filing a public GitHub issue. Include:
 
 - a description of the issue and the affected component
 - steps to reproduce
-- any proof-of-concept code or model file (please keep it minimal)
+- any proof-of-concept code or model file, as small as possible
 
 You can expect an acknowledgement within **7 days**. Please give the maintainer reasonable time to
 investigate and prepare a fix before public disclosure.
@@ -23,4 +22,4 @@ In scope:
 
 Out of scope here, and best reported to the project concerned: issues in stock onnxruntime, in
 `@huggingface/tokenizers`, or in the models themselves. `serve.py` is a local development server that
-listens on localhost only. It is not meant for deployment.
+listens on localhost only and is not meant for deployment.

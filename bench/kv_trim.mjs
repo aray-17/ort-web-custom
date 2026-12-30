@@ -78,7 +78,7 @@ function distinctNgramRatio(ids, n = 4) {
  * The same config with a RoPE base that is wrong on purpose, for --negative.
  *
  * A model with per-layer-type bases (Gemma 3: 10,000 on sliding layers, 1,000,000 on global ones) is
- * broken by giving the sliding layers the global base, which is the control recorded in FINDINGS 10 and
+ * broken by giving the sliding layers the global base, which is the control recorded in FINDINGS 9 and
  * the realistic mistake -- reading one base from config.json and using it everywhere. A model with a
  * single flat base is broken by scaling it, since there is no second base to confuse it with.
  */

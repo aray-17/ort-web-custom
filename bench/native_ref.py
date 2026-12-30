@@ -24,7 +24,7 @@ reference then runs the original two graphs.
 --exact clears MatMulNBits' accuracy_level before the run. accuracy_level=4 lets native CPU quantize
 activations to int8, which the WASM kernel never does; for most exports the difference only flips
 near-ties, but for one whose original computes in fp16 (Aion) the reference is taken from the fp32-widened
-graph with fp32 math, and that is the only like-for-like comparison (docs/FINDINGS.md section 10).
+graph with fp32 math, and that is the only like-for-like comparison (docs/FINDINGS.md section 9).
 
 Usage:
   python bench/native_ref.py --src cache/qwen3-1.7b/model_q4.onnx  --tok model-qwen3-1.7b  --out refs/qwen3-1.7b.json

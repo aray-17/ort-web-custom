@@ -7,9 +7,8 @@ onnxruntime **v1.30.0** source with this repo's patch applied:
 |---|---|---|
 | `ort-custom/` | `custom/build_ort_wasm.sh custom` | WASM SIMD `MatMulNBits` hook |
 
-The workbench loads it directly through `ort.env.wasm.wasmPaths`, so nothing needs installing to try it.
-To make the plain `onnxruntime-web` import use it, `custom/install.sh vendor/ort-custom`; or rebuild it
-yourself (docs/CUSTOM_BUILD.md).
+The workbench loads it directly through `ort.env.wasm.wasmPaths`. To make the plain `onnxruntime-web` import use
+it, run `custom/install.sh vendor/ort-custom`. To rebuild it, see docs/CUSTOM_BUILD.md.
 
 ## Provenance
 
@@ -22,8 +21,8 @@ yourself (docs/CUSTOM_BUILD.md).
 | `ort-wasm-simd-threaded.wasm` | sha256 `668002c7593154076764f784ca4f1c5b18a885f28f09f827da4c92bcde502721` |
 
 The build remaps the build directory to `/ort-build` (`-ffile-prefix-map`), so the binaries carry no
-builder-specific paths. A rebuild is not guaranteed to be byte-identical (toolchain and ccache state differ
-between machines); `bench/kernel_active.mjs` and `bench/check_ref.mjs` are how to check one.
+builder-specific paths. A rebuild is not guaranteed to be byte-identical, because toolchain and ccache state
+differ between machines. Check one with `bench/kernel_active.mjs` and `bench/check_ref.mjs`.
 
 ## Licence
 

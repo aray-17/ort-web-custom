@@ -18,7 +18,7 @@ Every supported model has a preset that downloads the export and converts it in 
   python3 tools/convert.py --model qwen3.5-0.8b     # or llama-3.2-1b, gemma-3-1b, lfm3-1.7b, aion-2.3b, ...
   python3 tools/convert.py --list                   # what each preset does
 
-Each export layout gets the treatment it needs (docs/FINDINGS.md section 9):
+Each export layout gets the treatment it needs (docs/FINDINGS.md section 8):
   tie8        Qwen2.5 1.5B, Qwen3 1.7B, Llama 3.2 1B and 3B: the full rewrite above.
   embed-only  Qwen2.5 Coder 3B: quantize the embedding; its lm_head is already its own 4-bit tensor.
   keep        Qwen3.5 0.8B Text, Gemma 3, LFM3: already 4-bit throughout; only the rotary tables shrink
