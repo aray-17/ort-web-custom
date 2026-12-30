@@ -23,8 +23,7 @@ The samples are drawn with a fixed seed from the Hugging Face copies of each dat
 the same items. The datasets are downloaded into cache/evals/ and not redistributed here; only scores and
 per-item predictions (by index) are written.
 
-Per item the script records prompt and generated token counts. bench/evals_report.py turns those into
-what an answer costs in the browser, using the measured WASM prefill and decode rates.
+Per item the script records prompt and generated token counts.
 
 Native onnxruntime quantizes MatMulNBits activations to int8 (accuracy_level=4) where the WASM kernel does
 not; that flips near-ties (docs/FINDINGS.md section 9). `--slice N` writes the token ids of the first N

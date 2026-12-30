@@ -273,7 +273,7 @@ python3 serve.py                                # http://localhost:8765/workbenc
 browsers only grant to a cross-origin-isolated page, so the server must send `Cross-Origin-Opener-Policy:
 same-origin` and `Cross-Origin-Embedder-Policy: require-corp`. `serve.py` sends both.
 
-![The workbench metrics panel after loading Qwen3.5 0.8B, measuring, and one conversation turn: adapter, weight bytes, load time, live heap, heap drift, context, decode and prefill rates, this README's published figure for the model, and its bits-per-byte quality score.](docs/img/workbench-metrics.png)
+![The workbench metrics panel after loading Qwen3.5 0.8B, measuring, and one conversation turn: adapter, weight bytes, load time, live heap, heap drift, context, decode and prefill rates, and this README's published figure for the model.](docs/img/workbench-metrics.png)
 
 ### The controls
 
