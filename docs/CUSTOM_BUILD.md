@@ -171,7 +171,7 @@ loaded in ...s, wasm heap ~1150 MB, rss ...
 exact: 8/8 tokens match, <tok/s>, heap ~1150 MB      <- stock showed 0.20 tok/s and heap 2034 MB
 ```
 
-For the 32-token check, change `const n = 8` to `32` in `bench/node_run.mjs`. It is cheap now.
+For the 32-token check, run the same command with `N=32` in front. It is cheap now.
 
 ### 5b. Where the time goes now
 

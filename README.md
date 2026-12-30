@@ -20,9 +20,10 @@ This repository adds a WASM SIMD `MatMulNBits` kernel to onnxruntime.
 
 Against stock on the same machine and the same thread count, decoding gets **6.8x to 15.3x faster on every
 one of the nine models measured, across all five architectures** (median 10.7x), the per-token heap spike
-disappears, and the output still matches native onnxruntime token for token. Single-threaded, where the
-kernel is not sharing ORT's thread pool with stock's dequantize, the gap on Qwen2.5 1.5B is 0.20 to 5.39
-tokens/s, 27x.
+disappears, and the answers hold: top-1 agreement with native onnxruntime is exact on six of those nine
+models (Aion and Qwen2.5 1.5B against fp32 references) and at least 97.8% on the other three
+([Results](#results)). Single-threaded, where the kernel is not sharing ORT's thread pool with stock's
+dequantize, the gap on Qwen2.5 1.5B is 0.20 to 5.39 tokens/s, 27x.
 
 What is here:
 
@@ -154,7 +155,7 @@ better cross-entropy, which matters if you decode greedily.
 
 ### Does the conversion or the kernel change the answers?
 
-No measurably, and this is the measurement that makes the speed numbers worth anything: a kernel that
+Not measurably, and this is the measurement that makes the speed numbers worth anything: a kernel that
 changes the answers is not a faster kernel, it is a different model. Both halves of the pipeline are in
 scope here, because a model is converted before it is run, and the conversion is the part that touches
 precision. See [the speed comparison](#head-to-head) for what the kernel buys, and
@@ -455,7 +456,7 @@ were actually used rather than ones imagined in advance. Three surfaces, in risi
 |---|---|---|
 | A RoPE variant — which is what decides whether a model can trim its KV cache | one branch in `ropeTables()` | `node bench/kv_trim.mjs <model> --rotation` |
 | A model family | a `chatFormat()` branch, the same branch in `bench/native_ref.py`, and a `tools/convert.py` preset only if that export has a packaging fault | `node bench/check_ref.mjs <model> refs/<model>.json` |
-| Your own C++ in the runtime | a `.cpp` in MLAS's `wasm_simd/` glob needs no cmake change; a JS-callable symbol needs two cmake anchors | `node bench/kernel_active.mjs`, after a rebuild |
+| Your own C++ in the runtime | a `.cpp` in MLAS's `wasm_simd/` glob needs no cmake change; a JS-callable symbol needs two cmake anchors | `WASM_DIR=vendor/ort-custom node bench/kernel_active.mjs --expect-active`, after a rebuild |
 
 Everything else is read off the session rather than configured: which cache tensors exist, their shapes and
 dtype, whether the model wants `position_ids` or `num_logits_to_keep`, and the RoPE layout. That was not

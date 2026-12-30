@@ -47,6 +47,12 @@ jobs:
       - name: Sampler unit checks
         run: node bench/sampler_test.mjs
 
+      # The command CONTRIBUTING.md gives, on a clean checkout with nothing installed over node_modules.
+      - name: The vendored runtime runs the custom kernel
+        run: |
+          python3 bench/make_tiny_nbits.py
+          WASM_DIR=vendor/ort-custom node bench/kernel_active.mjs --expect-active
+
       - name: Cache the export
         uses: actions/cache@v4
         with:

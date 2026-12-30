@@ -33,7 +33,7 @@ down; this is the checklist.
 1. **Derive the bundle from the EP — never configure both.** A mismatch does not fail. `ep: 'wasm'` under
    the JSPI bundle *succeeds while executing stock kernels*: 0.2 tok/s, no error, and it looks exactly
    like the custom kernel not working. Put an assertion in your build:
-   `python3 tools/make_tiny_nbits.py && node tools/kernel_active.mjs --expect-active`.
+   `python3 tools/make_tiny_nbits.py && WASM_DIR=runtime node tools/kernel_active.mjs --expect-active`.
 2. **Call `dispose()` when you finish with a model.** Each session owns the weights — 1.15 GB for the 1.5B,
    2.2 GB for the 3B — inside a 4 GiB address space. Two live sessions is tight; three throws
    `std::bad_alloc`. If you switch models at runtime, dispose before creating, not after.
@@ -469,7 +469,7 @@ does not work. `workbench/worker.mjs` refuses that combination; do the same, or 
 
 ```sh
 python3 bench/make_tiny_nbits.py
-node bench/kernel_active.mjs --expect-active   # must print ACTIVE
+WASM_DIR=vendor/ort-custom node bench/kernel_active.mjs --expect-active   # must print ACTIVE
 ```
 
 Also note the bare `import 'onnxruntime-web'` resolves to the deprecated JSEP build, which **rejects the

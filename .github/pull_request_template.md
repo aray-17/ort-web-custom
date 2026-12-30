@@ -10,7 +10,7 @@ Tick the gates your change touches (`CONTRIBUTING.md` has the commands, and what
 - [ ] `node bench/check_ref.mjs <model> refs/<model>.json` — engine, converter, chat format, agreement with native onnxruntime
 - [ ] `node bench/kv_trim.mjs <model> --rotation` — KV trimming and RoPE (add `--negative` first if you added a schedule)
 - [ ] `bench/types_check.sh` — `src/engine.mjs` exports or signatures
-- [ ] `python3 bench/make_tiny_nbits.py && node bench/kernel_active.mjs --expect-active` — the kernel
+- [ ] `python3 bench/make_tiny_nbits.py && WASM_DIR=vendor/ort-custom node bench/kernel_active.mjs --expect-active` — the kernel
 - [ ] Not applicable — docs only
 
 ## What you measured, and on what
