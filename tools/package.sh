@@ -59,21 +59,21 @@ ORT_VERSION=$(node -p "require('$REPO/node_modules/onnxruntime-web/package.json'
 cat > "$OUT/README.md" <<EOF
 # ort-web-custom runtime bundle
 
-A drop-in WebAssembly build of onnxruntime-web $ORT_VERSION carrying a WASM SIMD \`MatMulNBits\` kernel,
+A WebAssembly build of onnxruntime-web $ORT_VERSION with a WASM SIMD \`MatMulNBits\` kernel,
 plus the decode engine and the tools to produce a model for it.
 
 Stock onnxruntime-web has no MLAS quantized GEMM for WebAssembly, so \`MatMulNBits\` dequantizes every
-weight to fp32 on every call. On Qwen2.5 1.5B that is 0.20 tok/s and a ~900 MB allocation per step. This
-artifact replaces that path: 20.8 tok/s at 6 threads with a flat 1,154 MB heap.
+weight to fp32 on every call. On Qwen2.5 1.5B that is 0.20 tok/s at one thread and a ~900 MB allocation per step.
+This build reaches 5.39 tok/s at one thread and 20.8 at six, with a flat 1,154 MB heap (Apple M1 Pro).
 
 ## Contents
 
     runtime/ort-wasm-simd-threaded.{mjs,wasm}   the replacement CPU artifact
-    engine.mjs                                  greedy decode, KV cache across turns, KV trimming
+    engine.mjs                                  decode loop, KV cache across turns, KV trimming
     engine.d.mts                                its TypeScript declarations
-    tools/convert.py                            fetch and convert a Qwen2.5 export
+    tools/convert.py                            download and convert a model (--list shows the presets)
     tools/shard_external.py                     split weights a browser will not fetch in one piece
-    tools/kernel_active.mjs                     assert the custom kernel is actually running
+    tools/kernel_active.mjs                     check that the custom kernel is running
     patch/                                      rebuild the artifact, or re-base it onto a newer ORT
 
 ## 1. Produce a model
@@ -81,20 +81,18 @@ artifact replaces that path: 20.8 tok/s at 6 threads with a flat 1,154 MB heap.
 Needs \`pip install onnx numpy\`. The model is not shipped; host your own copy.
 
 \`\`\`sh
-python3 tools/convert.py                       # Qwen2.5 1.5B  -> model/ (1.07 GiB)
-# or an export that already has a quantized lm_head (onnxruntime-genai shape):
-python3 tools/convert.py --embed-only --src <q4.onnx> --out model-3b
+python3 tools/convert.py --list                # every preset
+python3 tools/convert.py --model qwen2.5-1.5b  # -> model/ (1.07 GiB)
 
-# Weights over ~2 GB must be sharded: a browser will not fetch a single file that big.
-python3 tools/shard_external.py model-3b       # -> model.onnx_data.{0,1,2} + model.json
+# Presets split weights over 1.9 GB, because a browser will not fetch a single ~2 GB file. For your own export:
+python3 tools/shard_external.py model-x        # -> model.onnx_data.{0,1,...} + model.json
 \`\`\`
 
-Both write **model.json**, listing the weight files. Read it rather than assuming a layout — that one code
-path serves a single-file 1.5B and a sharded 3B alike.
+Both write **model.json**, which lists the weight files. Read it to find them, as in the example below.
 
 ## 2. Serve it
 
-Cross-origin isolation is required, or threads silently fall back to one and you lose ~4x:
+WASM threads need cross-origin isolation. Without these headers the runtime uses one thread, about 4x slower:
 
     Cross-Origin-Opener-Policy: same-origin
     Cross-Origin-Embedder-Policy: require-corp
@@ -120,30 +118,28 @@ const data = await Promise.all(man.externalData.map(async path => ({
 const eng = await createEngine(ort, tokenizer, {
   model: new Uint8Array(await (await fetch(base + '/model.onnx')).arrayBuffer()),
   data, ep: 'wasm',
-  numLayers: 28,          // 36 for Qwen2.5 Coder 3B
+  config: await (await fetch(base + '/config.json')).json(),
   autoTrim: true,         // trim the KV cache instead of stopping at maxContext
 });
 const r = await eng.chatTurn('Hello', 64);
 await eng.dispose();      // each session owns the weights; three live sessions throw std::bad_alloc
 \`\`\`
 
-Tokenizer: this engine expects a \`@huggingface/tokenizers\` \`Tokenizer\`, but only uses
-\`encode\`/\`decode\`, so any equivalent works.
+\`tokenizer\` is a \`Tokenizer\` from \`@huggingface/tokenizers\`.
 
-## Things that will bite
+## Common problems
 
 - **Pair the bundle with the EP.** \`ort.wasm.min.mjs\` for \`ep: 'wasm'\`, \`ort.jspi.min.mjs\` for
-  \`ep: 'webgpu'\`. The CPU EP runs happily inside the JSPI artifact, so a mismatch **succeeds while
-  silently executing stock kernels** — 0.2 tok/s and no error. Derive one from the other rather than
-  configuring them separately, and assert with:
+  \`ep: 'webgpu'\`. The CPU EP also runs under the JSPI bundle, but with stock kernels: 0.2 tok/s and no error.
+  Check with:
   \`python3 tools/make_tiny_nbits.py && WASM_DIR=runtime node tools/kernel_active.mjs --expect-active\`
-- **Never a bare \`import 'onnxruntime-web'\`** — it resolves to the deprecated JSEP build, which rejects
-  an 8-bit lm_head outright.
-- **Fetch weights as \`arrayBuffer()\`, not \`blob()\`.** Blobs accumulate against a storage quota; 2.14 GB
-  of weights fails on the third and smallest shard. The Blob buys nothing measurable.
-- **The address space is 4 GiB.** 1.15 GB goes to the 1.5B's weights, 2.2 GB to the 3B's. Budget KV
-  (56 KB/token at 28 layers, 72 KB at 36) and your own allocations against what is left.
-- **Mobile is untested.** 1.15 GB of heap is the obvious risk; 2.2 GB more so.
+- **Do not use a bare \`import 'onnxruntime-web'\`.** It resolves to the deprecated JSEP build, which rejects an
+  8-bit lm_head.
+- **Fetch weights as \`arrayBuffer()\`, not \`blob()\`.** Blobs count against a storage quota, and 2.14 GB
+  of weights failed on the third shard.
+- **The address space is 4 GiB.** 1.15 GB goes to the 1.5B's weights, 2.2 GB to the 3B's. The KV cache
+  (56 KB/token for the 1.5B, 72 KB for the 3B) and your own allocations share what is left.
+- **Mobile browsers are untested.** Many allow much less heap than these models need.
 
 ## Rebuild or extend
 

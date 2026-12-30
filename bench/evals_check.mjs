@@ -1,10 +1,10 @@
 // Do the browser engine's answers match the ones bench/evals.py scored on native onnxruntime?
 //
-// bench/evals.py measures answer quality on native onnxruntime (fast enough for ~1,500 items a model). The
-// browser runs the same converted files through the custom WASM kernel, which keeps fp32 activations where
-// native CPU quantizes them to int8, so a near-tie can go the other way. This replays a slice of the same
-// prompts through createEngine on the WASM EP and counts how many answers come out the same:
-// multiple choice by the letter chosen after the same "The answer is" prefix, squad by the answer text, gsm8k by the final number.
+// bench/evals.py measures answer quality on native onnxruntime (fast enough for ~1,500 items a model). This
+// replays a slice of the same prompts through createEngine on the WASM EP and counts how many answers come out
+// the same: multiple choice by the letter chosen after the same "The answer is" prefix, squad by the answer
+// text, gsm8k by the final number. The WASM kernel keeps fp32 activations. Native CPU quantizes them to int8 on
+// exports that set accuracy_level=4, so there a near-tie can go the other way.
 //
 // Usage:
 //   python bench/evals.py --model model-gemma-3-1b --slice 40 --out cache/evals/slice-gemma-3-1b.json
